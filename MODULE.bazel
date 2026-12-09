@@ -15,7 +15,7 @@ bazel_dep(name = "openssl", version = "3.5.9.bcr.1")
 bazel_dep(name = "rules_cc", version = "0.2.26")
 bazel_dep(name = "llvm", version = "0.8.26")
 
-bazel_dep(name = "buildifier_prebuilt", version = "8.2.1", dev_dependency = True)
+bazel_dep(name = "buildifier_prebuilt", version = "10.2.0", dev_dependency = True)
 
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
 python.toolchain(python_version = "3.11")
