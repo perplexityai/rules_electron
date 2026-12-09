@@ -42,7 +42,11 @@ jobs:
           python3 tools/ci/prefetch_signing_sources.py "$public_distdir"
           bazel test --downloader_config="$public_downloader" --distdir="$public_distdir" --test_output=errors //tests:ci_bazel_test
           bazel test --downloader_config="$public_downloader" --distdir="$public_distdir" --test_output=errors //...
-          bazel run --downloader_config="$public_downloader" --distdir="$public_distdir" @buildifier_prebuilt//:buildifier -- -mode=check -r .
+          # Same as AGI's lefthook: fix formatting and lint, then fail on any change.
+          # Pass files explicitly; buildifier 8.2.1's -r skips *.BUILD.bazel.
+          find "$PWD" -path "$PWD/bazel-*" -prune -o -path "$PWD/.git" -prune -o -type f \( -name '*.bazel' -o -name '*.bzl' -o -name BUILD -o -name WORKSPACE \) -print0 |
+            xargs -0 bazel run --downloader_config="$public_downloader" --distdir="$public_distdir" @buildifier_prebuilt//:buildifier -- -mode=fix -lint=fix
+          git diff --exit-code -- '*.bazel' '*.bzl'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
