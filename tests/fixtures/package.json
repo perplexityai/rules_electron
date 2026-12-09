@@ -1,1 +1,5 @@
-{"name":"packaging-fixture","version":"0.0.0","main":"main.js"}
+{
+  "name": "packaging-fixture",
+  "version": "0.0.0",
+  "main": "main.js"
+}

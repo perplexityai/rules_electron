@@ -36,6 +36,7 @@ def _impl(ctx):
         "compressor": ctx.attr.compressor,
         "compression_level": ctx.attr.compression_level,
         "embedded_blockmap": ctx.attr.embedded_blockmap,
+        "app_is_tree": app.artifact.is_directory,
     }))
     ctx.actions.run(
         executable = ctx.executable._packager,

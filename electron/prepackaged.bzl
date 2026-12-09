@@ -35,6 +35,7 @@ def _impl(ctx):
         "app_id": ctx.attr.app_id,
         "build_version": ctx.attr.build_version,
         "build_number": ctx.attr.build_number,
+        "source_is_tree": source.is_directory,
     }))
     ctx.actions.run(
         executable = ctx.executable._validator,

@@ -3,24 +3,28 @@ load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 py_library(
     name = "platform_inputs_audit",
     srcs = ["platform_inputs_audit.py"],
+    imports = ["../.."],
     visibility = ["//tests:__pkg__"],
 )
 
 py_library(
     name = "macos_update_smoke",
     srcs = ["macos_update_smoke.py"],
+    imports = ["../.."],
     visibility = ["//tests:__pkg__"],
 )
 
 py_library(
     name = "appinstaller_server",
     srcs = ["windows_appinstaller_server.py"],
+    imports = ["../.."],
     visibility = ["//tests:__pkg__"],
 )
 
 py_library(
     name = "buildbuddy_logs",
     srcs = ["buildbuddy_log.py"],
+    imports = ["../.."],
     visibility = ["//tests:__pkg__"],
     deps = [
         ":artifacts",
@@ -32,17 +36,20 @@ py_library(
 py_library(
     name = "network_diagnostics",
     srcs = ["network_diagnostics.py"],
+    imports = ["../.."],
     visibility = ["//tests:__pkg__"],
 )
 
 py_library(
     name = "smoke_shards",
     srcs = ["smoke_shards.py"],
+    imports = ["../.."],
 )
 
 py_library(
     name = "smoke_bundling",
     srcs = ["smoke_bundle.py"],
+    imports = ["../.."],
     visibility = ["//tests:__pkg__"],
     deps = [":smoke_shards"],
 )
@@ -50,6 +57,7 @@ py_library(
 py_binary(
     name = "smoke_bundle",
     srcs = ["smoke_bundle.py"],
+    imports = ["../.."],
     main = "smoke_bundle.py",
     visibility = ["//visibility:public"],
     deps = [":smoke_shards"],
@@ -58,6 +66,7 @@ py_binary(
 py_library(
     name = "profiles",
     srcs = ["profile_summary.py"],
+    imports = ["../.."],
     visibility = ["//tests:__pkg__"],
 )
 
@@ -68,6 +77,7 @@ py_library(
         "run_native_smoke.py",
         "smoke_status_context.py",
     ],
+    imports = ["../.."],
     visibility = ["//tests:__pkg__"],
     deps = [
         ":smoke_shards",
@@ -78,6 +88,7 @@ py_library(
 py_library(
     name = "execution_diagnostics",
     srcs = ["execution_diagnostics.py"],
+    imports = ["../.."],
     visibility = ["//tests:__pkg__"],
 )
 

@@ -41,6 +41,7 @@ def _impl(ctx):
         "background_image": ctx.file.background_image.path if ctx.file.background_image else "",
         "xorriso": ctx.executable._xorriso.path,
         "converter": ctx.executable._converter.path,
+        "source_is_tree": app.artifact.is_directory,
     }))
     ctx.actions.run(
         executable = ctx.executable._packager,

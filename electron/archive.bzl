@@ -30,6 +30,7 @@ def _impl(ctx):
         "sevenzip": ctx.executable.sevenzip.path if ctx.executable.sevenzip else "",
         "lzip": ctx.executable.lzip.path if ctx.executable.lzip else "",
         "split_zip_output": ctx.attr.format == "zip",
+        "source_is_tree": app.artifact.is_directory,
     }))
     runner = ctx.attr.sevenzip[DefaultInfo].files_to_run if ctx.attr.sevenzip else None
     tools = [runner if runner and runner.executable else ctx.executable.sevenzip] if ctx.attr.sevenzip else []

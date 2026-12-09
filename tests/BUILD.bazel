@@ -1091,6 +1091,7 @@ cc_test(
     size = "small",
     srcs = ["stdlib_comparator_test.cc"],
     copts = ["-std=c++20"],
+    linkstatic = True,
     target_compatible_with = ["@platforms//os:linux"],
 )
 
