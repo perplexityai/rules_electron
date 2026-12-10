@@ -2,19 +2,28 @@
 
 import argparse
 import base64
-from datetime import datetime
 import hashlib
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import datetime
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from electron.private.mac_sign import archive_bundle, signing_arguments
 from electron.tools.notarize_macos import backend, extract, notarize
+
+_RE_1 = re.compile(
+    rb"-----BEGIN CERTIFICATE-----\s*(.*?)\s*-----END CERTIFICATE-----", re.DOTALL
+)
+_RE_2 = re.compile(rb"\s")
+_RE_3 = re.compile(rb"^[ \t]*OU[ \t]*=[ \t]*(.*)$", re.MULTILINE)
+_RE_4 = re.compile(r"[0-9a-fA-F]{64}")
+_RE_5 = re.compile(r"[A-Z0-9]{10}")
+_RE_6 = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 
 
 def credential(name):
@@ -26,17 +35,21 @@ def credential(name):
 
 def pem_certificate(der):
     encoded = base64.b64encode(der)
-    return (b"-----BEGIN CERTIFICATE-----\n" + b"\n".join(encoded[i:i + 64] for i in range(0, len(encoded), 64))
-            + b"\n-----END CERTIFICATE-----\n")
+    return (
+        b"-----BEGIN CERTIFICATE-----\n"
+        + b"\n".join(encoded[i : i + 64] for i in range(0, len(encoded), 64))
+        + b"\n-----END CERTIFICATE-----\n"
+    )
 
 
 def identity(args, crypto, root, environment):
     certificate, key = credential(args.certificate_env), credential(args.key_env)
-    blocks = re.findall(rb"-----BEGIN CERTIFICATE-----\s*(.*?)\s*-----END CERTIFICATE-----",
-                        certificate.read_bytes(), re.DOTALL)
+    blocks = _RE_1.findall(certificate.read_bytes())
     if not blocks:
         raise ValueError("Missing signing certificate")
-    decoded = [base64.b64decode(re.sub(rb"\s", b"", block), validate=True) for block in blocks]
+    decoded = [
+        base64.b64decode(_RE_2.sub(b"", block), validate=True) for block in blocks
+    ]
     if hashlib.sha256(decoded[0]).hexdigest() != args.expected_leaf_sha256.lower():
         raise ValueError("Unexpected signing certificate")
     certificates = root / "certificates.pem"
@@ -45,39 +58,76 @@ def identity(args, crypto, root, environment):
     leaf.write_bytes(pem_certificate(decoded[0]))
 
     def run(*arguments, **options):
-        return subprocess.run([crypto, *map(str, arguments)], env=environment, check=True,
-                              capture_output=True, timeout=60, **options).stdout
+        return subprocess.run(
+            [crypto, *map(str, arguments)],
+            env=environment,
+            check=True,
+            capture_output=True,
+            timeout=60,
+            **options,
+        ).stdout
 
-    subject = run("x509", "-in", leaf, "-noout", "-subject", "-nameopt", "sep_multiline,sname,utf8,esc_ctrl,esc_msb")
-    teams = [value.strip() for value in re.findall(rb"^[ \t]*OU[ \t]*=[ \t]*(.*)$", subject, re.MULTILINE)]
+    subject = run(
+        "x509",
+        "-in",
+        leaf,
+        "-noout",
+        "-subject",
+        "-nameopt",
+        "sep_multiline,sname,utf8,esc_ctrl,esc_msb",
+    )
+    teams = [value.strip() for value in _RE_3.findall(subject)]
     if teams != [args.expected_team_id.encode()]:
         raise ValueError("Unexpected signing team")
-    run("verify", "-CAfile", args.ca_file.resolve(strict=True), "-no-CApath", "-no-CAstore",
-        "-untrusted", certificates, "-purpose", "any", leaf)
+    run(
+        "verify",
+        "-CAfile",
+        args.ca_file.resolve(strict=True),
+        "-no-CApath",
+        "-no-CAstore",
+        "-untrusted",
+        certificates,
+        "-purpose",
+        "any",
+        leaf,
+    )
     password = os.environ[args.password_env] if args.password_env else ""
     if any(c in password for c in "\r\n\0"):
         raise ValueError("Invalid key password")
     private = root / "private.pem"
-    private_data = run("pkey", "-in", key, "-passin", "stdin", input=(password + "\n").encode())
-    with os.fdopen(os.open(private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as output:
+    private_data = run(
+        "pkey", "-in", key, "-passin", "stdin", input=(password + "\n").encode()
+    )
+    with os.fdopen(
+        os.open(private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
+    ) as output:
         output.write(private_data)
-    if run("x509", "-in", leaf, "-noout", "-pubkey").strip() != run("pkey", "-in", private, "-pubout").strip():
+    if (
+        run("x509", "-in", leaf, "-noout", "-pubkey").strip()
+        != run("pkey", "-in", private, "-pubout").strip()
+    ):
         raise ValueError("Signing key does not match certificate")
     return certificates, private
 
 
 def validate_signing(args):
-    if not re.fullmatch(r"[0-9a-fA-F]{64}", args.expected_leaf_sha256):
+    if not _RE_4.fullmatch(args.expected_leaf_sha256):
         raise ValueError("Expected certificate SHA-256")
-    if not re.fullmatch(r"[A-Z0-9]{10}", args.expected_team_id):
+    if not _RE_5.fullmatch(args.expected_team_id):
         raise ValueError("Expected Apple team identifier")
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", args.signing_time):
+    if not _RE_6.fullmatch(args.signing_time):
         raise ValueError("Signing time requires explicit UTC")
     datetime.strptime(args.signing_time, "%Y-%m-%dT%H:%M:%SZ")
     timestamp = urlsplit(args.timestamp_url)
-    if (timestamp.scheme != "https" or not timestamp.netloc or timestamp.username is not None
-            or timestamp.password is not None or timestamp.query or timestamp.fragment
-            or any(ord(c) < 33 for c in args.timestamp_url)):
+    if (
+        timestamp.scheme != "https"
+        or not timestamp.netloc
+        or timestamp.username is not None
+        or timestamp.password is not None
+        or timestamp.query
+        or timestamp.fragment
+        or any(ord(c) < 33 for c in args.timestamp_url)
+    ):
         raise ValueError("Timestamp URL requires HTTPS")
     if not 1 <= args.max_wait_seconds <= 7200:
         raise ValueError("Invalid notarization wait limit")
@@ -96,29 +146,65 @@ def release(args):
     else:
         credential(args.api_key_env)
     signer, crypto = backend(args.backend), backend(args.crypto)
-    with tempfile.TemporaryDirectory(prefix=".electron-macos-release-", dir=output.parent) as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix=".electron-macos-release-", dir=output.parent
+    ) as temporary:
         root = Path(temporary)
         configuration = root / "empty.conf"
         configuration.write_text("")
-        environment = {"PATH": "", "LC_ALL": "C.UTF-8", "TZ": "UTC", "HOME": str(root),
-                       "TMPDIR": str(root), "OPENSSL_CONF": str(configuration)}
+        environment = {
+            "PATH": "",
+            "LC_ALL": "C.UTF-8",
+            "TZ": "UTC",
+            "HOME": str(root),
+            "TMPDIR": str(root),
+            "OPENSSL_CONF": str(configuration),
+        }
         certificates, private = identity(args, crypto, root, environment)
         unsigned = root / "input.zip"
         shutil.copyfile(source, unsigned)
         bundle = extract(unsigned, root)
-        settings = signing_arguments(bundle, args.entitlements or "", args.entitlements_inherit or "", True)
-        subprocess.run([signer, "sign", "--config-file", str(configuration),
-                        "--pem-file", str(certificates), "--pem-file", str(private),
-                        "--signing-time", args.signing_time, "--timestamp-url", args.timestamp_url,
-                        "--for-notarization", *settings, str(bundle), str(bundle)],
-                       env=environment, check=True, capture_output=True, timeout=600)
+        settings = signing_arguments(
+            bundle, args.entitlements or "", args.entitlements_inherit or "", True
+        )
+        subprocess.run(
+            [
+                signer,
+                "sign",
+                "--config-file",
+                str(configuration),
+                "--pem-file",
+                str(certificates),
+                "--pem-file",
+                str(private),
+                "--signing-time",
+                args.signing_time,
+                "--timestamp-url",
+                args.timestamp_url,
+                "--for-notarization",
+                *settings,
+                str(bundle),
+                str(bundle),
+            ],
+            env=environment,
+            check=True,
+            capture_output=True,
+            timeout=600,
+        )
         signed = root / "signed.zip"
         archive_bundle(bundle, signed, bundle.name)
         if args.sign_only:
             os.link(signed, output)
         else:
-            notarize(argparse.Namespace(input=signed, output=output, api_key_env=args.api_key_env,
-                                       backend=args.backend, max_wait_seconds=args.max_wait_seconds))
+            notarize(
+                argparse.Namespace(
+                    input=signed,
+                    output=output,
+                    api_key_env=args.api_key_env,
+                    backend=args.backend,
+                    max_wait_seconds=args.max_wait_seconds,
+                )
+            )
 
 
 def argument_parser(description=__doc__):

@@ -7,7 +7,9 @@ SHARDS = {
     "windows-arm64": ("windows_aarch64_gnullvm", "windows_aarch64_msvc"),
 }
 
-ALL_VARIANTS = frozenset(variant for variants in SHARDS.values() for variant in variants) | {"linux_aarch64"}
+ALL_VARIANTS = frozenset(
+    variant for variants in SHARDS.values() for variant in variants
+) | {"linux_aarch64"}
 
 
 def archive_name(shard):

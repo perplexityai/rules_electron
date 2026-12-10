@@ -1,5 +1,5 @@
-from pathlib import Path
 import sys
+from pathlib import Path
 
 root = Path(sys.argv[1])
 root.mkdir(parents=True, exist_ok=True)

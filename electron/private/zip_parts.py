@@ -2,45 +2,79 @@
 
 import copy
 import json
-from pathlib import Path
 import shutil
 import struct
 import sys
 import tempfile
 import zipfile
+from pathlib import Path
+from typing import Any
 from zipfile import ZipFile, ZipInfo
 
-from electron.private.archive import Entry, inventory, relative, split_archive, validate, write_zip
+from electron.private.archive import (
+    Entry,
+    inventory,
+    relative,
+    split_archive,
+    validate,
+    write_zip,
+)
 
 
 def source_entries(sources, platform):
-    entries = {}
+    entries: Any = {}
     for source in sources:
         path, prefix = Path(source["source"]), relative(source["prefix"])
         if source["directory"]:
             with inventory(path, platform, declared_tree=True) as (children, _):
                 additions = {prefix: Entry("directory", 0o755)}
-                additions.update({prefix + "/" + name: entry for name, entry in children.items()})
+                additions.update(
+                    {prefix + "/" + name: entry for name, entry in children.items()}
+                )
         else:
             metadata = path.stat()
-            additions = {prefix: Entry("file", 0o755 if metadata.st_mode & 0o111 else 0o644, metadata.st_size, path)}
+            additions = {
+                prefix: Entry(
+                    "file",
+                    0o755 if metadata.st_mode & 0o111 else 0o644,
+                    metadata.st_size,
+                    path,
+                )
+            }
         for name, entry in additions.items():
-            if name in entries and (entry.kind != "directory" or entries[name].kind != "directory"):
+            if name in entries and (
+                entry.kind != "directory" or entries[name].kind != "directory"
+            ):
                 raise ValueError("Duplicate ZIP path: " + name)
             entries[name] = entry
     validate(entries, platform)
     return entries
 
 
-def compress(sources, platform, compression_level, output, part_size=64 * 1024**2):
-    if platform not in ("linux", "macos", "windows") or not 0 <= compression_level <= 9 or part_size <= 0:
+def compress(
+    sources,
+    platform,
+    compression_level,
+    output,
+    part_size=64 * 1024**2,
+):
+    if (
+        platform not in ("linux", "macos", "windows")
+        or not 0 <= compression_level <= 9
+        or part_size <= 0
+    ):
         raise ValueError("Invalid ZIP settings")
     entries = source_entries(sources, platform)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as work:
         archive = Path(work) / "archive.zip"
-        write_zip(sorted(entries.items()), lambda entry: entry.source.open("rb"), archive, compression_level)
+        write_zip(
+            sorted(entries.items()),
+            lambda entry: entry.source.open("rb"),
+            archive,
+            compression_level,
+        )
         split_archive(archive, output, part_size)
 
 
@@ -48,9 +82,16 @@ def assemble(source, output):
     source = Path(source)
     index = json.loads((source / "index.json").read_text())
     count, expected = index["parts"], index["size"]
-    if type(count) is not int or not 0 < count <= 100000 or type(expected) is not int or expected <= 0:
+    if (
+        type(count) is not int
+        or not 0 < count <= 100000
+        or type(expected) is not int
+        or expected <= 0
+    ):
         raise ValueError("Invalid ZIP part index")
-    if {path.name for path in source.iterdir()} != {"index.json"} | {f"{i:08d}" for i in range(count)}:
+    if {path.name for path in source.iterdir()} != {"index.json"} | {
+        f"{i:08d}" for i in range(count)
+    }:
         raise ValueError("ZIP parts missing or unexpected")
     total = 0
     with Path(output).open("wb") as destination:
@@ -65,16 +106,30 @@ def assemble(source, output):
 
 def layout(sources, platform, output):
     entries = source_entries(sources, platform)
-    Path(output).write_text(json.dumps({name: {"kind": entry.kind, "mode": entry.mode, "target": entry.target}
-                                       for name, entry in sorted(entries.items())}) + "\n")
+    Path(output).write_text(
+        json.dumps(
+            {
+                name: {"kind": entry.kind, "mode": entry.mode, "target": entry.target}
+                for name, entry in sorted(entries.items())
+            }
+        )
+        + "\n"
+    )
 
 
 def member(sources, output, compression_level):
     entries = source_entries(sources, "windows")
     Path(output).parent.mkdir(parents=True, exist_ok=True)
-    write_zip(sorted(entries.items()), lambda entry: entry.source.open("rb"), output, compression_level)
+    write_zip(
+        sorted(entries.items()),
+        lambda entry: entry.source.open("rb"),
+        output,
+        compression_level,
+    )
     if Path(output).stat().st_size > 240 * 1024**2:
-        raise ValueError("ZIP member batch exceeds 240MiB; disable incremental ZIP mode")
+        raise ValueError(
+            "ZIP member batch exceeds 240MiB; disable incremental ZIP mode"
+        )
 
 
 def merge(parts, layout_file, output):
@@ -88,7 +143,9 @@ def merge(parts, layout_file, output):
                 if info.filename in members:
                     raise ValueError("Duplicate ZIP member: " + info.filename)
                 members[info.filename] = (path, info)
-    if set(members) != {name for name, entry in expected.items() if entry["kind"] != "directory"}:
+    if set(members) != {
+        name for name, entry in expected.items() if entry["kind"] != "directory"
+    }:
         raise ValueError("ZIP members do not match layout")
     with ZipFile(output, "w") as archive:
         for name, entry in expected.items():
@@ -102,7 +159,9 @@ def merge(parts, layout_file, output):
             info = copy.copy(original)
             info.extra = b""
             info.flag_bits &= ~8
-            info.header_offset = archive.fp.tell()
+            fp = archive.fp
+            assert fp is not None
+            info.header_offset = fp.tell()
             with source.open("rb") as content:
                 content.seek(original.header_offset)
                 header = content.read(30)
@@ -111,18 +170,23 @@ def merge(parts, layout_file, output):
                 filename_size, extra_size = struct.unpack_from("<HH", header, 26)
                 content.seek(filename_size + extra_size, 1)
                 # zipfile exposes no public interface for precompressed members.
-                archive.fp.write(info.FileHeader(info.file_size > zipfile.ZIP64_LIMIT or info.compress_size > zipfile.ZIP64_LIMIT))
+                fp.write(
+                    info.FileHeader(
+                        info.file_size > zipfile.ZIP64_LIMIT
+                        or info.compress_size > zipfile.ZIP64_LIMIT
+                    )
+                )
                 remaining = info.compress_size
                 while remaining:
                     block = content.read(min(remaining, 1024**2))
                     if not block:
                         raise ValueError("Truncated compressed ZIP member")
-                    archive.fp.write(block)
+                    fp.write(block)
                     remaining -= len(block)
             archive.filelist.append(info)
             archive.NameToInfo[info.filename] = info
-            archive.start_dir = archive.fp.tell()
-            archive._didModify = True
+            archive.start_dir = fp.tell()
+            setattr(archive, "_didModify", True)
 
 
 if __name__ == "__main__":

@@ -2,22 +2,24 @@
 
 import argparse
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 from electron.private.udif import snapshot
 from electron.tools.notarize_dmg import notarize
 from electron.tools.notarize_macos import backend
 from electron.tools.sign_macos import credential, identity, validate_signing
 
+_RE_1 = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}")
+
 
 def release(args):
     validate_signing(args)
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}", args.identifier):
+    if not _RE_1.fullmatch(args.identifier):
         raise ValueError("Invalid DMG signing identifier")
     source, output = args.input.resolve(strict=True), args.output.absolute()
     if not source.is_file() or output.exists() or output.is_symlink():
@@ -30,20 +32,49 @@ def release(args):
     else:
         credential(args.api_key_env)
     signer, crypto = backend(args.backend), backend(args.crypto)
-    with tempfile.TemporaryDirectory(prefix=".electron-dmg-release-", dir=output.parent) as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix=".electron-dmg-release-", dir=output.parent
+    ) as temporary:
         root = Path(temporary)
         configuration = root / "empty.toml"
         configuration.write_text("")
-        environment = {"PATH": "", "LC_ALL": "C.UTF-8", "TZ": "UTC", "HOME": str(root),
-                       "TMPDIR": str(root), "OPENSSL_CONF": str(configuration)}
+        environment = {
+            "PATH": "",
+            "LC_ALL": "C.UTF-8",
+            "TZ": "UTC",
+            "HOME": str(root),
+            "TMPDIR": str(root),
+            "OPENSSL_CONF": str(configuration),
+        }
         image = root / "release.dmg"
         shutil.copyfile(source, image)
         before = snapshot(image)
         certificates, private = identity(args, crypto, root, environment)
-        subprocess.run([signer, "sign", "--config-file", str(configuration), "--pem-file", str(certificates),
-                        "--pem-file", str(private), "--signing-time", args.signing_time, "--timestamp-url", args.timestamp_url,
-                        "--for-notarization", "--binary-identifier", "@main:" + args.identifier, str(image), str(image)],
-                       env=environment, check=True, capture_output=True, timeout=600)
+        subprocess.run(
+            [
+                signer,
+                "sign",
+                "--config-file",
+                str(configuration),
+                "--pem-file",
+                str(certificates),
+                "--pem-file",
+                str(private),
+                "--signing-time",
+                args.signing_time,
+                "--timestamp-url",
+                args.timestamp_url,
+                "--for-notarization",
+                "--binary-identifier",
+                "@main:" + args.identifier,
+                str(image),
+                str(image),
+            ],
+            env=environment,
+            check=True,
+            capture_output=True,
+            timeout=600,
+        )
         after = snapshot(image, require_signature=True)
         if before.payload != after.payload:
             raise ValueError("Signing changed DMG payload")
@@ -51,8 +82,15 @@ def release(args):
             image.chmod(0o644)
             os.link(image, output)
         else:
-            notarize(argparse.Namespace(input=image, output=output, api_key_env=args.api_key_env,
-                                       backend=args.backend, max_wait_seconds=args.max_wait_seconds))
+            notarize(
+                argparse.Namespace(
+                    input=image,
+                    output=output,
+                    api_key_env=args.api_key_env,
+                    backend=args.backend,
+                    max_wait_seconds=args.max_wait_seconds,
+                )
+            )
 
 
 def main(argv=None):

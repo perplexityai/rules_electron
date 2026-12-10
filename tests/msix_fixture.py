@@ -1,9 +1,8 @@
 """Declared minimal PE app for downstream MSIX rule acceptance tests."""
 
-from pathlib import Path
 import shutil
 import sys
-
+from pathlib import Path
 
 if __name__ == "__main__":
     binary, output = sys.argv[1:]

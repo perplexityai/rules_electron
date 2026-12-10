@@ -2,21 +2,25 @@
 
 import argparse
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from python.runfiles import runfiles
+
+_RE_1 = re.compile(r"[0-9a-fA-F]{64}")
 
 
 def backend():
     files = runfiles.Create()
     repository = files.CurrentRepository() or "_main"
-    path = files.Rlocation(repository + "/electron/tools/windows_signing_backend")
+    path = files.Rlocation(
+        repository + "/electron/tools/windows_signing_backend"
+    )
     if not path or not Path(path).is_file():
         raise ValueError("Missing declared signer")
     return path
@@ -30,7 +34,7 @@ def credential(name):
 
 
 def sign(args):
-    if not re.fullmatch(r"[0-9a-fA-F]{64}", args.expected_leaf_sha256):
+    if not _RE_1.fullmatch(args.expected_leaf_sha256):
         raise ValueError("Expected leaf SHA-256 required")
     if args.signing_time < 0:
         raise ValueError("Invalid signing time")
@@ -45,34 +49,88 @@ def sign(args):
     timestamp = []
     if args.timestamp_url:
         url = urlsplit(args.timestamp_url)
-        if (url.scheme != "https" or not url.netloc or url.username is not None
-                or url.password is not None or url.query or url.fragment
-                or any(ord(c) < 33 for c in args.timestamp_url)
-                or not args.tsa_ca_file or not args.https_ca_file):
+        if (
+            url.scheme != "https"
+            or not url.netloc
+            or url.username is not None
+            or url.password is not None
+            or url.query
+            or url.fragment
+            or any(ord(c) < 33 for c in args.timestamp_url)
+            or not args.tsa_ca_file
+            or not args.https_ca_file
+        ):
             raise ValueError("Timestamp requires HTTPS and explicit trust roots")
-        timestamp = ["-ts", args.timestamp_url, "-HTTPS-CAfile", str(args.https_ca_file.resolve(strict=True))]
+        timestamp = [
+            "-ts",
+            args.timestamp_url,
+            "-HTTPS-CAfile",
+            str(args.https_ca_file.resolve(strict=True)),
+        ]
     elif args.tsa_ca_file or args.https_ca_file:
         raise ValueError("Timestamp trust roots require timestamp URL")
     signer = backend()
-    with tempfile.TemporaryDirectory(prefix=".electron-sign-", dir=output.parent) as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix=".electron-sign-", dir=output.parent
+    ) as temporary:
         root = Path(temporary)
         empty = root / "openssl.cnf"
         empty.write_text("")
-        environment = {"PATH": "", "LC_ALL": "C", "TZ": "UTC", "OPENSSL_CONF": str(empty), "TMPDIR": str(root)}
+        environment = {
+            "PATH": "",
+            "LC_ALL": "C",
+            "TZ": "UTC",
+            "OPENSSL_CONF": str(empty),
+            "TMPDIR": str(root),
+        }
         unsigned, signed = root / "unsigned", root / "signed"
         shutil.copyfile(source, unsigned)
-        command = [signer, "sign", "-certs", certificate, "-key", key, "-h", "sha256",
-                   "-time", str(args.signing_time), "-in", str(unsigned), "-out", str(signed)] + timestamp
+        command = [
+            signer,
+            "sign",
+            "-certs",
+            certificate,
+            "-key",
+            key,
+            "-h",
+            "sha256",
+            "-time",
+            str(args.signing_time),
+            "-in",
+            str(unsigned),
+            "-out",
+            str(signed),
+        ] + timestamp
         if password is not None:
             command += ["-readpass", "-"]
-        subprocess.run(command, input=(password + "\n").encode() if password is not None else b"",
-                       env=environment, check=True, capture_output=True, timeout=300)
-        verify = [signer, "verify", "-CAfile", str(args.ca_file.resolve(strict=True)), "-ignore-cdp",
-                  "-require-leaf-hash", "sha256:" + args.expected_leaf_sha256, "-in", str(signed)]
+        subprocess.run(
+            command,
+            input=(password + "\n").encode() if password is not None else b"",
+            env=environment,
+            check=True,
+            capture_output=True,
+            timeout=300,
+        )
+        verify = [
+            signer,
+            "verify",
+            "-CAfile",
+            str(args.ca_file.resolve(strict=True)),
+            "-ignore-cdp",
+            "-require-leaf-hash",
+            "sha256:" + args.expected_leaf_sha256,
+            "-in",
+            str(signed),
+        ]
         if args.timestamp_url:
             verify += ["-TSA-CAfile", str(args.tsa_ca_file.resolve(strict=True))]
-        result = subprocess.run(verify, env=environment, check=True, capture_output=True, timeout=120)
-        if args.timestamp_url and b"Timestamp Server Signature verification: ok" not in result.stdout:
+        result = subprocess.run(
+            verify, env=environment, check=True, capture_output=True, timeout=120
+        )
+        if (
+            args.timestamp_url
+            and b"Timestamp Server Signature verification: ok" not in result.stdout
+        ):
             raise ValueError("Verified timestamp required")
         signed.chmod(source.stat().st_mode & 0o777)
         # Commit only verified bytes; never overwrite a competing release output.
