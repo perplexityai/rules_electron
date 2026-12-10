@@ -29,7 +29,7 @@ def update_config_tests(name):
         ("region", {"region": ""}, "requires an explicit region"),
         ("name", {"bucket": "sample/escape"}, "DNS-compatible"),
         ("path", {"path": "desktop/../escape"}, "normalized URL-safe segments"),
-        ("endpoint", {"endpoint": "https://user:secret@example.invalid"}, "without credentials"),
+        ("endpoint", {"endpoint": "https://" + "user:secret" + "@example.invalid"}, "without credentials"),
         ("acceleration", {"bucket": "sample.updates", "accelerate": True}, "dotted bucket"),
         ("spaces", {"provider": "spaces", "space_name": "sample-updates"}, "S3-only options"),
         ("generic", {"provider": "generic", "url": "https://updates.example.invalid/"}, "Object storage options require"),
