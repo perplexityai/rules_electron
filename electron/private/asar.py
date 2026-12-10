@@ -2,9 +2,10 @@
 
 import hashlib
 import json
-from pathlib import Path
 import shutil
 import struct
+from pathlib import Path
+from typing import Any
 
 from electron.private.asar_paths import ArchivePaths
 
@@ -26,7 +27,13 @@ def _integrity(path):
     }
 
 
-def create_archive(files, destination, unpacked=(), symlinks=None, directories=()):
+def create_archive(
+    files,
+    destination,
+    unpacked=(),
+    symlinks=None,
+    directories=(),
+):
     """Write declared files, directories and links; hash the raw JSON header."""
     directories = set(directories)
     index = ArchivePaths(files, symlinks, directories)
@@ -34,7 +41,7 @@ def create_archive(files, destination, unpacked=(), symlinks=None, directories=(
     missing = unpacked - files.keys()
     if missing:
         raise ValueError(f"ASAR unpacked paths not declared: {sorted(missing)}")
-    header = {"files": {}}
+    header: Any = {"files": {}}
     offset = 0
     packed_sources = []
     for name in sorted(files.keys() | index.links.keys() | directories):
@@ -63,7 +70,9 @@ def create_archive(files, destination, unpacked=(), symlinks=None, directories=(
             entry["executable"] = True
         node["files"][parts[-1]] = entry
 
-    encoded = json.dumps(header, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    encoded = json.dumps(header, ensure_ascii=False, separators=(",", ":")).encode(
+        "utf-8"
+    )
     payload = struct.pack("<I", len(encoded)) + encoded
     payload += b"\0" * (-len(payload) % 4)
     header_pickle = struct.pack("<I", len(payload)) + payload
@@ -88,12 +97,21 @@ def read_header(archive, size):
     if len(prefix) != 16:
         raise ValueError("Truncated ASAR header")
     size_size, header_size, payload_size, json_size = struct.unpack("<IIII", prefix)
-    if (size_size != 4 or header_size != payload_size + 4 or payload_size % 4
-            or not 0 <= payload_size - 4 - json_size <= 3 or header_size + 8 > size):
+    if (
+        size_size != 4
+        or header_size != payload_size + 4
+        or payload_size % 4
+        or not 0 <= payload_size - 4 - json_size <= 3
+        or header_size + 8 > size
+    ):
         raise ValueError("Invalid ASAR header framing")
     raw = archive.read(json_size)
     document = json.loads(raw)
-    if len(raw) != json_size or not isinstance(document, dict) or not isinstance(document.get("files"), dict):
+    if (
+        len(raw) != json_size
+        or not isinstance(document, dict)
+        or not isinstance(document.get("files"), dict)
+    ):
         raise ValueError("Invalid ASAR file index")
     return document, raw, header_size + 8
 

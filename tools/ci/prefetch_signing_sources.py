@@ -1,11 +1,11 @@
 """Fetch unchanged pinned sources through GitHub's release-asset API."""
 
 import hashlib
-from pathlib import Path
 import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 SOURCES = (
     (
@@ -29,7 +29,14 @@ def fetch(directory, url, name, sha256):
         if hashlib.sha256(destination.read_bytes()).hexdigest() != sha256:
             raise ValueError("Signing source archive digest mismatch")
         return
-    request = urllib.request.Request(url, headers={"Accept": "application/octet-stream", "X-GitHub-Api-Version": "2022-11-28"})
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/octet-stream",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    data = b""
     for attempt in range(3):
         try:
             with urllib.request.urlopen(request, timeout=30) as response:

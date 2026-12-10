@@ -2,15 +2,22 @@
 
 import json
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from electron.private.asar import create_archive
 from electron.private.files import expand, normalize, relative_path
 from electron.private.matching import select_files
 
 
-def write_sources(entries, archive, unpacked=(), symlinks=None, unpacked_patterns=(), file_matcher=None):
+def write_sources(
+    entries,
+    archive,
+    unpacked=(),
+    symlinks=None,
+    unpacked_patterns=(),
+    file_matcher=None,
+):
     files, directories = {}, set()
     symlinks = dict(symlinks or {})
     for entry in expand(entries, allow_root=True):
@@ -29,10 +36,17 @@ def write_sources(entries, archive, unpacked=(), symlinks=None, unpacked_pattern
             raise ValueError(f"ASAR file/directory collision: {path}")
     for path in unpacked:
         relative_path(path)
-    unpacked = set(unpacked) | select_files({str(path) for path in files}, unpacked_patterns, file_matcher)
+    unpacked = set(unpacked) | select_files(
+        {str(path) for path in files}, unpacked_patterns, file_matcher
+    )
     sidecar = Path(str(archive) + ".unpacked")
-    digest = create_archive({str(path): source for path, source in files.items()}, archive, unpacked, symlinks,
-                            directories={str(path) for path in directories})
+    digest = create_archive(
+        {str(path): source for path, source in files.items()},
+        archive,
+        unpacked,
+        symlinks,
+        directories={str(path) for path in directories},
+    )
     sidecar.mkdir(parents=True, exist_ok=True)
     Path(archive).chmod(0o644)
     os.utime(archive, (0, 0))
@@ -45,5 +59,14 @@ if __name__ == "__main__":
     if Path(sidecar) != Path(archive + ".unpacked"):
         raise ValueError("ASAR sidecar must follow its archive")
     options = json.loads(Path(manifest).read_text())
-    Path(digest).write_text(write_sources(options["entries"], archive, options["unpacked"], options.get("symlinks"),
-                                        options.get("unpacked_patterns", []), options.get("file_matcher")) + "\n")
+    Path(digest).write_text(
+        write_sources(
+            options["entries"],
+            archive,
+            options["unpacked"],
+            options.get("symlinks"),
+            options.get("unpacked_patterns", []),
+            options.get("file_matcher"),
+        )
+        + "\n"
+    )

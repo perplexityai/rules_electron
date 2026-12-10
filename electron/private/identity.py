@@ -1,9 +1,9 @@
 """Explicit app and build versions; never discover identity from the environment."""
 
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 from electron.private.update import _version
 
@@ -11,9 +11,17 @@ from electron.private.update import _version
 def build_identity(version, build_version="", build_number="", platform=""):
     version = _version(version)
     number = r"(?:0|[1-9][0-9]*)"
-    if not isinstance(build_number, str) or build_number and not re.fullmatch(number, build_number):
+    if (
+        not isinstance(build_number, str)
+        or build_number
+        and not re.fullmatch(number, build_number)
+    ):
         raise ValueError("build_number must be a nonnegative decimal integer")
-    if not isinstance(build_version, str) or build_version and not re.fullmatch(number + r"(?:\." + number + r"){0,3}", build_version):
+    if (
+        not isinstance(build_version, str)
+        or build_version
+        and not re.fullmatch(number + r"(?:\." + number + r"){0,3}", build_version)
+    ):
         raise ValueError("build_version must contain one to four decimal components")
     core = version.split("-", 1)[0].split("+", 1)[0]
     result = build_version or (core + "." + build_number if build_number else version)
@@ -31,7 +39,15 @@ def _merge(package, overlay):
             package[key] = value
 
 
-def package_json(source, output, version="", remove_scripts=False, extra_metadata=None, remove_fields=(), dependency_manifests=()):
+def package_json(
+    source,
+    output,
+    version="",
+    remove_scripts=False,
+    extra_metadata=None,
+    remove_fields=(),
+    dependency_manifests=(),
+):
     package = json.loads(Path(source).read_text(encoding="utf-8"))
     if not isinstance(package, dict):
         raise ValueError("App package manifest must be a JSON object")
@@ -43,7 +59,11 @@ def package_json(source, output, version="", remove_scripts=False, extra_metadat
     seen = set()
     for manifest in dependency_manifests:
         dependency = json.loads(Path(manifest).read_text(encoding="utf-8"))
-        if not isinstance(dependency, dict) or not isinstance(dependency.get("name"), str) or not dependency["name"]:
+        if (
+            not isinstance(dependency, dict)
+            or not isinstance(dependency.get("name"), str)
+            or not dependency["name"]
+        ):
             raise ValueError("Dependency manifest requires a package name")
         name = dependency["name"]
         if name in seen:
@@ -58,16 +78,32 @@ def package_json(source, output, version="", remove_scripts=False, extra_metadat
                 package[section][name] = dependency_version
                 matched = True
         if not matched:
-            raise ValueError("Dependency manifest is not a declared production dependency: " + name)
-    if not isinstance(remove_fields, (list, tuple)) or not all(isinstance(field, str) and field for field in remove_fields):
+            raise ValueError(
+                "Dependency manifest is not a declared production dependency: " + name
+            )
+    if not isinstance(remove_fields, (list, tuple)) or not all(
+        isinstance(field, str) and field for field in remove_fields
+    ):
         raise ValueError("remove_fields must contain nonempty top-level field names")
     for field in remove_fields:
         package.pop(field, None)
     package["version"] = _version(version or package.get("version"))
     if remove_scripts:
         package.pop("scripts", None)
-    Path(output).write_text(json.dumps(package, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
+    Path(output).write_text(
+        json.dumps(package, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        + "\n",
+        encoding="utf-8",
+    )
 
 
 if __name__ == "__main__":
-    package_json(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1", sys.argv[5], json.loads(sys.argv[6]), json.loads(sys.argv[7]))
+    package_json(
+        sys.argv[1],
+        sys.argv[2],
+        sys.argv[3],
+        sys.argv[4] == "1",
+        sys.argv[5],
+        json.loads(sys.argv[6]),
+        json.loads(sys.argv[7]),
+    )

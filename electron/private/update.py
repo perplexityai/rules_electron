@@ -1,21 +1,30 @@
 """Deterministic electron-updater feed metadata and external v2 blockmaps."""
 
 import base64
-from datetime import datetime
 import gzip
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
-import sys
 import struct
+import sys
 import zlib
+from datetime import datetime
+from pathlib import Path
 from urllib.parse import quote
+
+_RE_1 = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+_RE_2 = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z")
 
 _CHUNK_MIN = 16 * 1024
 _CHUNK_MAX = 64 * 1024
-_GEAR = tuple(int.from_bytes(hashlib.sha256(b"rules_electron/blockmap/v1/" + bytes([i])).digest()[:4], "little") for i in range(256))
+_GEAR = tuple(
+    int.from_bytes(
+        hashlib.sha256(b"rules_electron/blockmap/v1/" + bytes([i])).digest()[:4],
+        "little",
+    )
+    for i in range(256)
+)
 
 
 def _content_chunks(reader):
@@ -35,9 +44,12 @@ def _content_chunks(reader):
 
 
 def channel_filename(platform, architecture, channel):
-    if platform not in ("linux", "macos", "windows") or architecture not in ("x64", "arm64"):
+    if platform not in ("linux", "macos", "windows") or architecture not in (
+        "x64",
+        "arm64",
+    ):
         raise ValueError("Unsupported update platform or architecture")
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", channel):
+    if not _RE_1.fullmatch(channel):
         raise ValueError("Invalid update channel")
     suffix = {"windows": "", "macos": "-mac", "linux": "-linux"}[platform]
     if platform == "linux" and architecture != "x64":
@@ -46,10 +58,22 @@ def channel_filename(platform, architecture, channel):
 
 
 def _filename(name):
-    if (not name or name in (".", "..") or name.endswith((".", " "))
-            or any(c in name for c in '/\\:<>"|?*')
-            or any(ord(c) < 32 for c in name)
-            or name.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL", *[f"COM{i}" for i in range(1, 10)], *[f"LPT{i}" for i in range(1, 10)]}):
+    if (
+        not name
+        or name in (".", "..")
+        or name.endswith((".", " "))
+        or any(c in name for c in '/\\:<>"|?*')
+        or any(ord(c) < 32 for c in name)
+        or name.split(".")[0].upper()
+        in {
+            "CON",
+            "PRN",
+            "AUX",
+            "NUL",
+            *[f"COM{i}" for i in range(1, 10)],
+            *[f"LPT{i}" for i in range(1, 10)],
+        }
+    ):
         raise ValueError(f"Invalid published filename: {name!r}")
     return name
 
@@ -77,29 +101,53 @@ def embedded_blockmap_size(path):
         compressed = source.read(size)
     decoder = zlib.decompressobj(wbits=-15)
     data = decoder.decompress(compressed, 64 * 1024**2 + 1)
-    if len(data) > 64 * 1024**2 or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+    if (
+        len(data) > 64 * 1024**2
+        or not decoder.eof
+        or decoder.unused_data
+        or decoder.unconsumed_tail
+    ):
         raise ValueError("Invalid AppImage embedded blockmap stream")
     blockmap = json.loads(data)
     files = blockmap.get("files", [])
     if blockmap.get("version") != "2" or len(files) != 1 or files[0].get("offset") != 0:
         raise ValueError("Unsupported AppImage blockmap layout")
     sizes, checksums = files[0].get("sizes", []), files[0].get("checksums", [])
-    if (not sizes or len(sizes) != len(checksums)
-            or any(type(value) is not int or value <= 0 for value in sizes)
-            or sum(sizes) != length - size - 4):
+    if (
+        not sizes
+        or len(sizes) != len(checksums)
+        or any(type(value) is not int or value <= 0 for value in sizes)
+        or sum(sizes) != length - size - 4
+    ):
         raise ValueError("AppImage blockmap coverage mismatch")
     for checksum in checksums:
-        if not isinstance(checksum, str) or not 0 < len(base64.b64decode(checksum, validate=True)) <= 64:
+        if (
+            not isinstance(checksum, str)
+            or not 0 < len(base64.b64decode(checksum, validate=True)) <= 64
+        ):
             raise ValueError("Invalid AppImage block checksum")
     return size
 
 
-def create_feed(artifacts, package_json, output, platform, architecture,
-                release_date, channel="latest", release_notes="",
-                staging_percentage=-1, blockmaps=(), embedded_blockmaps=(), admin_rights_required=()):
+def create_feed(
+    artifacts,
+    package_json,
+    output,
+    platform,
+    architecture,
+    release_date,
+    channel="latest",
+    release_notes="",
+    staging_percentage=-1,
+    blockmaps=(),
+    embedded_blockmaps=(),
+    admin_rights_required=(),
+):
     metadata_name = channel_filename(platform, architecture, channel)
-    version = _version(json.loads(Path(package_json).read_text(encoding="utf-8")).get("version"))
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z", release_date):
+    version = _version(
+        json.loads(Path(package_json).read_text(encoding="utf-8")).get("version")
+    )
+    if not _RE_2.fullmatch(release_date):
         raise ValueError("release_date must be an explicit RFC3339 UTC timestamp")
     datetime.fromisoformat(release_date.replace("Z", "+00:00"))
     if not isinstance(staging_percentage, int) or not -1 <= staging_percentage <= 100:
@@ -107,16 +155,23 @@ def create_feed(artifacts, package_json, output, platform, architecture,
     if not artifacts:
         raise ValueError("Update feed needs at least one artifact")
     names = [_filename(entry["name"]) for entry in artifacts]
-    if (not isinstance(admin_rights_required, (list, tuple))
-            or len(set(admin_rights_required)) != len(admin_rights_required)
-            or not set(admin_rights_required).issubset(names)
-            or admin_rights_required and platform != "windows"):
+    if (
+        not isinstance(admin_rights_required, (list, tuple))
+        or len(set(admin_rights_required)) != len(admin_rights_required)
+        or not set(admin_rights_required).issubset(names)
+        or admin_rights_required
+        and platform != "windows"
+    ):
         raise ValueError("Admin rights must name distinct Windows artifacts")
     if len(set(blockmaps)) != len(blockmaps) or not set(blockmaps).issubset(names):
         raise ValueError("Blockmaps must name distinct declared artifacts")
-    if (len(set(embedded_blockmaps)) != len(embedded_blockmaps)
-            or not set(embedded_blockmaps).issubset(names) or set(embedded_blockmaps) & set(blockmaps)
-            or embedded_blockmaps and platform != "linux"):
+    if (
+        len(set(embedded_blockmaps)) != len(embedded_blockmaps)
+        or not set(embedded_blockmaps).issubset(names)
+        or set(embedded_blockmaps) & set(blockmaps)
+        or embedded_blockmaps
+        and platform != "linux"
+    ):
         raise ValueError("Embedded blockmaps must name distinct Linux artifacts")
     destinations = [metadata_name] + names + [name + ".blockmap" for name in blockmaps]
     if len({name.casefold() for name in destinations}) != len(destinations):
@@ -130,25 +185,57 @@ def create_feed(artifacts, package_json, output, platform, architecture,
         digest = hashlib.sha512()
         checksums, sizes = [], []
         with source.open("rb") as reader, (output / name).open("wb") as writer:
-            chunks = _content_chunks(reader) if name in blockmaps else iter(lambda: reader.read(1024 * 1024), b"")
+            chunks = (
+                _content_chunks(reader)
+                if name in blockmaps
+                else iter(lambda: reader.read(1024 * 1024), b"")
+            )
             for chunk in chunks:
                 writer.write(chunk)
                 digest.update(chunk)
                 if name in blockmaps:
-                    checksums.append(base64.b64encode(hashlib.sha256(chunk).digest()).decode("ascii"))
+                    checksums.append(
+                        base64.b64encode(hashlib.sha256(chunk).digest()).decode("ascii")
+                    )
                     sizes.append(len(chunk))
-        files.append({"url": quote(name, safe="-._~"), "sha512": base64.b64encode(digest.digest()).decode("ascii"), "size": (output / name).stat().st_size})
+        files.append(
+            {
+                "url": quote(name, safe="-._~"),
+                "sha512": base64.b64encode(digest.digest()).decode("ascii"),
+                "size": (output / name).stat().st_size,
+            }
+        )
         if name in admin_rights_required:
             files[-1]["isAdminRightsRequired"] = True
         if name in embedded_blockmaps:
             files[-1]["blockMapSize"] = embedded_blockmap_size(source)
         if name in blockmaps:
-            data = {"version": "2", "files": [{"name": "file", "offset": 0, "checksums": checksums, "sizes": sizes}]}
+            data = {
+                "version": "2",
+                "files": [
+                    {
+                        "name": "file",
+                        "offset": 0,
+                        "checksums": checksums,
+                        "sizes": sizes,
+                    }
+                ],
+            }
             # External updater blockmaps use gzip; embedded AppImage maps use raw deflate.
             with (output / (name + ".blockmap")).open("wb") as raw:
-                with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as compressed:
-                    compressed.write(json.dumps(data, separators=(",", ":")).encode("utf-8"))
-    result = {"version": version, "files": files, "path": names[0], "sha512": files[0]["sha512"], "releaseDate": release_date}
+                with gzip.GzipFile(
+                    filename="", mode="wb", fileobj=raw, mtime=0
+                ) as compressed:
+                    compressed.write(
+                        json.dumps(data, separators=(",", ":")).encode("utf-8")
+                    )
+    result = {
+        "version": version,
+        "files": files,
+        "path": names[0],
+        "sha512": files[0]["sha512"],
+        "releaseDate": release_date,
+    }
     if "blockMapSize" in files[0]:
         result["blockMapSize"] = files[0]["blockMapSize"]
     if release_notes:
@@ -156,7 +243,9 @@ def create_feed(artifacts, package_json, output, platform, architecture,
     if staging_percentage != -1:
         result["stagingPercentage"] = staging_percentage
     # JSON is YAML 1.2-compatible and accepted by electron-updater's js-yaml reader.
-    (output / metadata_name).write_text(json.dumps(result, ensure_ascii=True, indent=2) + "\n", encoding="utf-8")
+    (output / metadata_name).write_text(
+        json.dumps(result, ensure_ascii=True, indent=2) + "\n", encoding="utf-8"
+    )
     for path in output.iterdir():
         path.chmod(0o644)
         os.utime(path, (0, 0))
@@ -164,4 +253,6 @@ def create_feed(artifacts, package_json, output, platform, architecture,
 
 
 if __name__ == "__main__":
-    create_feed(output=sys.argv[2], **json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
+    create_feed(
+        output=sys.argv[2], **json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    )

@@ -5,34 +5,52 @@ import base64
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
 import sys
 import tempfile
+from pathlib import Path
+from typing import Any, final
 from urllib.error import HTTPError
 from urllib.parse import quote, urljoin, urlsplit
 from urllib.request import Request
 
-from electron.tools.publish_update import LIMIT, Publisher, digest, filename, read_json, snapshot
+from electron.tools.publish_update import (
+    LIMIT,
+    Publisher,
+    digest,
+    filename,
+    read_json,
+    snapshot,
+)
+
+_RE_1 = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_RE_2 = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
+_RE_3 = re.compile(r"[0-9a-f]{40}")
 
 
 def asset_name(name):
     filename(name)
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
+    if not _RE_1.fullmatch(name):
         raise ValueError("GitHub assets require ASCII filenames without spaces")
     return name
 
 
 def stage(feeds, assets, output):
-    paths, channels, folded, versions = {}, set(), {}, set()
+    paths: Any = {}
+    channels = set()
+    folded: Any = {}
+    versions = set()
 
     def include(path):
         name = asset_name(path.name)
         if name.casefold() in folded and folded[name.casefold()] != name:
             raise ValueError("Case-insensitive release asset collision")
-        if name in paths and (path.stat().st_size != paths[name].stat().st_size or digest(path) != digest(paths[name])):
+        if name in paths and (
+            path.stat().st_size != paths[name].stat().st_size
+            or digest(path) != digest(paths[name])
+        ):
             raise ValueError("Release assets with the same name differ")
         folded[name.casefold()] = name
         paths.setdefault(name, path)
@@ -76,9 +94,17 @@ def identifier(value):
     return value
 
 
+@final
 class GitHubPublisher:
-    def __init__(self, repository, token, api_url="https://api.github.com/", upload_url="https://uploads.github.com/", allow_http_loopback=False):
-        if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repository) or repository.split("/")[1] in (".", ".."):
+    def __init__(
+        self,
+        repository,
+        token,
+        api_url="https://api.github.com/",
+        upload_url="https://uploads.github.com/",
+        allow_http_loopback=False,
+    ):
+        if not _RE_2.fullmatch(repository) or repository.split("/")[1] in (".", ".."):
             raise ValueError("Invalid GitHub repository")
         if token is None:
             raise ValueError("GitHub release token required")
@@ -86,14 +112,23 @@ class GitHubPublisher:
         self.upload = Publisher(upload_url, token, allow_http_loopback)
         self.loopback = allow_http_loopback
         self.path = "repos/" + repository
-        self.headers = {**self.api.headers, "Accept": "application/vnd.github+json",
-                        "User-Agent": "rules-electron-release", "X-GitHub-Api-Version": "2026-03-10"}
+        self.headers = {
+            **self.api.headers,
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "rules-electron-release",
+            "X-GitHub-Api-Version": "2026-03-10",
+        }
 
     def request(self, method, path, body=None, upload=False):
         transport = self.upload if upload else self.api
         headers = dict(self.headers)
         if isinstance(body, Path):
-            headers.update({"Content-Type": "application/octet-stream", "Content-Length": str(body.stat().st_size)})
+            headers.update(
+                {
+                    "Content-Type": "application/octet-stream",
+                    "Content-Length": str(body.stat().st_size),
+                }
+            )
             with body.open("rb") as source:
                 return self._open(transport, method, path, source, headers)
         data = json.dumps(body).encode() if body is not None else None
@@ -103,13 +138,22 @@ class GitHubPublisher:
 
     @staticmethod
     def _open(transport, method, path, data, headers):
-        request = Request(transport.destination + path, data=data, headers=headers, method=method)
+        request = Request(
+            transport.destination + path, data=data, headers=headers, method=method
+        )
         try:
             return transport.opener.open(request, timeout=60)
         except HTTPError as error:
             return error
 
-    def json(self, method, path, body=None, status=200, upload=False):
+    def json(
+        self,
+        method,
+        path,
+        body=None,
+        status=200,
+        upload=False,
+    ):
         with self.request(method, path, body, upload) as response:
             if response.status != status:
                 raise ValueError("GitHub request failed")
@@ -129,34 +173,44 @@ class GitHubPublisher:
         raise ValueError("GitHub listing exceeds pagination limit")
 
     def require_tag(self, tag, commit):
-        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        if not _RE_3.fullmatch(commit):
             raise ValueError("Full commit SHA required")
-        value = self.json("GET", self.path + "/git/ref/tags/" + quote(tag, safe=""))["object"]
+        value = self.json("GET", self.path + "/git/ref/tags/" + quote(tag, safe=""))[
+            "object"
+        ]
         for _ in range(8):
             if value.get("type") == "commit" and value.get("sha") == commit:
                 return
-            if value.get("type") != "tag" or not re.fullmatch(r"[0-9a-f]{40}", value.get("sha", "")):
+            if value.get("type") != "tag" or not _RE_3.fullmatch(value.get("sha", "")):
                 break
             value = self.json("GET", self.path + "/git/tags/" + value["sha"])["object"]
         raise ValueError("Release tag does not resolve to requested commit")
 
     def release(self, value, tag, prerelease):
         identifier(value["id"])
-        if (value.get("tag_name") != tag or type(value.get("draft")) is not bool
-                or type(value.get("prerelease")) is not bool or value["prerelease"] != prerelease):
+        if (
+            value.get("tag_name") != tag
+            or type(value.get("draft")) is not bool
+            or type(value.get("prerelease")) is not bool
+            or value["prerelease"] != prerelease
+        ):
             raise ValueError("Release identity differs")
-        expected = self.upload.destination + self.path + f'/releases/{value["id"]}/assets'
+        expected = (
+            self.upload.destination + self.path + f"/releases/{value['id']}/assets"
+        )
         if value.get("upload_url", "").split("{", 1)[0] != expected:
             raise ValueError("Unexpected release upload endpoint")
         return value
 
     def require_draft(self, release_id, tag, prerelease):
-        value = self.release(self.json("GET", self.path + f"/releases/{release_id}"), tag, prerelease)
+        value = self.release(
+            self.json("GET", self.path + f"/releases/{release_id}"), tag, prerelease
+        )
         if value["id"] != release_id or not value["draft"]:
             raise ValueError("Release no longer draft")
 
     def assets(self, release_id):
-        values = {}
+        values: Any = {}
         for value in self.listing(self.path + f"/releases/{release_id}/assets"):
             name = asset_name(value["name"])
             if name.casefold() in {key.casefold() for key in values}:
@@ -166,18 +220,42 @@ class GitHubPublisher:
         return values
 
     def verify(self, asset, path):
-        if (asset.get("name") != path.name or asset.get("state") != "uploaded"
-                or type(asset.get("size")) is not int or asset["size"] != path.stat().st_size):
+        if (
+            asset.get("name") != path.name
+            or asset.get("state") != "uploaded"
+            or type(asset.get("size")) is not int
+            or asset["size"] != path.stat().st_size
+        ):
             raise ValueError("Release asset metadata differs")
-        url = self.api.destination + self.path + f'/releases/assets/{identifier(asset["id"])}'
+        url = (
+            self.api.destination
+            + self.path
+            + f"/releases/assets/{identifier(asset['id'])}"
+        )
         for _ in range(5):
             parsed = urlsplit(url)
-            loopback = self.loopback and parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "::1")
-            if (not parsed.hostname or parsed.username is not None or parsed.password is not None
-                    or not (parsed.scheme == "https" or loopback) or any(ord(c) < 33 or ord(c) == 127 for c in url)):
+            loopback = (
+                self.loopback
+                and parsed.scheme == "http"
+                and parsed.hostname in ("127.0.0.1", "::1")
+            )
+            if (
+                not parsed.hostname
+                or parsed.username is not None
+                or parsed.password is not None
+                or not (parsed.scheme == "https" or loopback)
+                or any(ord(c) < 33 or ord(c) == 127 for c in url)
+            ):
                 raise ValueError("Invalid asset download endpoint")
-            headers = {key: value for key, value in self.headers.items() if key != "Authorization"}
-            if (parsed.scheme, parsed.netloc) == (urlsplit(self.api.destination).scheme, urlsplit(self.api.destination).netloc):
+            headers = {
+                key: value
+                for key, value in self.headers.items()
+                if key != "Authorization"
+            }
+            if (parsed.scheme, parsed.netloc) == (
+                urlsplit(self.api.destination).scheme,
+                urlsplit(self.api.destination).netloc,
+            ):
                 headers.update(self.api.headers)
             headers["Accept"] = "application/octet-stream"
             request = Request(url, headers=headers)
@@ -195,29 +273,58 @@ class GitHubPublisher:
                 if response.status != 200:
                     raise ValueError("Cannot verify release asset")
                 length, actual = 0, hashlib.sha512()
-                while block := response.read(min(1024**2, path.stat().st_size - length + 1)):
+                while block := response.read(
+                    min(1024**2, path.stat().st_size - length + 1)
+                ):
                     length += len(block)
                     if length > path.stat().st_size:
                         raise ValueError("Release asset bytes differ")
                     actual.update(block)
-                if length != path.stat().st_size or base64.b64encode(actual.digest()).decode() != digest(path):
+                if length != path.stat().st_size or base64.b64encode(
+                    actual.digest()
+                ).decode() != digest(path):
                     raise ValueError("Release asset bytes differ")
                 return
         raise ValueError("Too many asset redirects")
 
-    def publish(self, version, paths, channels, commit, tag=None, draft_only=False):
+    def publish(
+        self,
+        version,
+        paths,
+        channels,
+        commit,
+        tag=None,
+        draft_only=False,
+    ):
         tag = tag or "v" + version
         if tag not in (version, "v" + version):
             raise ValueError("Release tag must match feed version")
         prerelease = "-" in version.split("+", 1)[0]
         self.require_tag(tag, commit)
-        matches = [value for value in self.listing(self.path + "/releases") if value.get("tag_name") == tag]
+        matches = [
+            value
+            for value in self.listing(self.path + "/releases")
+            if value.get("tag_name") == tag
+        ]
         if len(matches) > 1:
             raise ValueError("Ambiguous release tag")
-        release = matches[0] if matches else self.json("POST", self.path + "/releases", {
-            "tag_name": tag, "target_commitish": commit, "name": tag, "draft": True,
-            "prerelease": prerelease, "make_latest": "false",
-        }, status=201)
+        release = (
+            matches[0]
+            if matches
+            else self.json(
+                "POST",
+                self.path + "/releases",
+                {
+                    "tag_name": tag,
+                    "target_commitish": commit,
+                    "name": tag,
+                    "draft": True,
+                    "prerelease": prerelease,
+                    "make_latest": "false",
+                },
+                status=201,
+            )
+        )
         release = self.release(release, tag, prerelease)
         release_id = release["id"]
         remote = self.assets(release_id)
@@ -226,28 +333,57 @@ class GitHubPublisher:
         verified = {}
         for name in sorted(paths, key=lambda value: (value in channels, value)):
             asset = remote.get(name)
-            if asset and asset.get("state") == "starter" and type(asset.get("size")) is int and asset["size"] == 0 and release["draft"]:
+            if (
+                asset
+                and asset.get("state") == "starter"
+                and type(asset.get("size")) is int
+                and asset["size"] == 0
+                and release["draft"]
+            ):
                 self.require_draft(release_id, tag, prerelease)
-                with self.request("DELETE", self.path + f'/releases/assets/{asset["id"]}') as response:
+                with self.request(
+                    "DELETE", self.path + f"/releases/assets/{asset['id']}"
+                ) as response:
                     if response.status != 204:
                         raise ValueError("Cannot remove interrupted empty upload")
                 asset = None
             if asset is None:
                 self.require_draft(release_id, tag, prerelease)
-                asset = self.json("POST", self.path + f"/releases/{release_id}/assets?name=" + quote(name, safe=""),
-                                  paths[name], status=201, upload=True)
+                asset = self.json(
+                    "POST",
+                    self.path
+                    + f"/releases/{release_id}/assets?name="
+                    + quote(name, safe=""),
+                    paths[name],
+                    status=201,
+                    upload=True,
+                )
             self.verify(asset, paths[name])
             verified[name] = asset["id"]
         final = self.assets(release_id)
-        if set(final) != set(paths) or any(final[name]["id"] != verified[name] or final[name].get("state") != "uploaded" for name in paths):
+        if set(final) != set(paths) or any(
+            final[name]["id"] != verified[name]
+            or final[name].get("state") != "uploaded"
+            for name in paths
+        ):
             raise ValueError("Release assets changed during publication")
         self.require_tag(tag, commit)
         if release["draft"]:
             self.require_draft(release_id, tag, prerelease)
             if not draft_only:
-                result = self.release(self.json("PATCH", self.path + f"/releases/{release_id}", {
-                    "draft": False, "prerelease": prerelease, "make_latest": "false" if prerelease else "legacy",
-                }), tag, prerelease)
+                result = self.release(
+                    self.json(
+                        "PATCH",
+                        self.path + f"/releases/{release_id}",
+                        {
+                            "draft": False,
+                            "prerelease": prerelease,
+                            "make_latest": "false" if prerelease else "legacy",
+                        },
+                    ),
+                    tag,
+                    prerelease,
+                )
                 if result["id"] != release_id or result["draft"]:
                     raise ValueError("Release did not publish")
         elif draft_only:
@@ -256,10 +392,17 @@ class GitHubPublisher:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--feed", action="append", required=True, help="CHANNEL=PATH; repeat for platform feeds")
+    parser.add_argument(
+        "--feed",
+        action="append",
+        required=True,
+        help="CHANNEL=PATH; repeat for platform feeds",
+    )
     parser.add_argument("--asset", action="append", type=Path, default=[])
     parser.add_argument("--repository", required=True)
-    parser.add_argument("--commit", required=True, help="Commit resolved by existing release tag")
+    parser.add_argument(
+        "--commit", required=True, help="Commit resolved by existing release tag"
+    )
     parser.add_argument("--tag")
     parser.add_argument("--token-env", required=True)
     parser.add_argument("--draft-only", action="store_true")
@@ -270,9 +413,19 @@ def main():
     try:
         with tempfile.TemporaryDirectory() as temporary:
             version, paths, channels = stage(args.feed, args.asset, Path(temporary))
-            publisher = GitHubPublisher(args.repository, os.environ[args.token_env], args.api_url, args.upload_url, args.allow_http_loopback)
-            publisher.publish(version, paths, channels, args.commit, args.tag, args.draft_only)
-        print("GITHUB_RELEASE_STAGED" if args.draft_only else "GITHUB_RELEASE_PUBLISHED")
+            publisher = GitHubPublisher(
+                args.repository,
+                os.environ[args.token_env],
+                args.api_url,
+                args.upload_url,
+                args.allow_http_loopback,
+            )
+            publisher.publish(
+                version, paths, channels, args.commit, args.tag, args.draft_only
+            )
+        print(
+            "GITHUB_RELEASE_STAGED" if args.draft_only else "GITHUB_RELEASE_PUBLISHED"
+        )
     except Exception:
         print("GITHUB_RELEASE_PUBLICATION_FAILED", file=sys.stderr)
         return 1

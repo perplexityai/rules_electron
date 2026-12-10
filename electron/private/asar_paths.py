@@ -1,6 +1,7 @@
 """Validate and resolve the archive's virtual file/link namespace."""
 
 from pathlib import PurePosixPath
+from typing import Any
 
 from electron.private.files import relative_path
 
@@ -10,7 +11,7 @@ class ArchivePaths:
         directories = set(directories)
         self.files = set(files)
         self._declared = dict(symlinks or {})
-        self.links = {}
+        self.links: dict[Any, Any] = {}
         leaves = self.files | self._declared.keys()
         if self.files & self._declared.keys():
             raise ValueError("ASAR link/file collision")

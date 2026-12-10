@@ -1,25 +1,29 @@
 """Install, update and purge the sample on a disposable native GH Linux host."""
 
-from functools import partial
 import http.server
 import os
-from pathlib import Path
 import platform
 import subprocess
 import sys
 import tempfile
 import threading
+from functools import partial
+from pathlib import Path
+from typing import Any, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples/desktop/tools"))
-from smoke_test import display_server
+from smoke_test import display_server  # type: ignore[import-not-found]
 
 PACKAGE = "rules-electron-sample-desktop"
 APP_ID = "org.example.sample-desktop"
 LAUNCHER = Path("/usr/bin/sample-desktop")
-DOCUMENT_ICON = Path("/usr/share/icons/hicolor/32x32/mimetypes/application-x-sample-desktop.png")
+DOCUMENT_ICON = Path(
+    "/usr/share/icons/hicolor/32x32/mimetypes/application-x-sample-desktop.png"
+)
 
 
 class FeedHandler(http.server.SimpleHTTPRequestHandler):
+    server: Any
     extension = ".deb"
 
     def log_message(self, *args):
@@ -43,7 +47,9 @@ class FeedHandler(http.server.SimpleHTTPRequestHandler):
 def command(*args):
     result = subprocess.run(args, capture_output=True, text=True, timeout=120)
     if result.returncode:
-        raise RuntimeError(f"Command failed: {args}\n{result.stdout[-2000:]}\n{result.stderr[-2000:]}")
+        raise RuntimeError(
+            f"Command failed: {args}\n{result.stdout[-2000:]}\n{result.stderr[-2000:]}"
+        )
     return result.stdout.strip()
 
 
@@ -56,24 +62,53 @@ def launch_smoke(expected):
     metadata = sandbox.stat()
     assert not sandbox.is_symlink() and metadata.st_uid == metadata.st_gid == 0
     assert metadata.st_mode & 0o7777 == 0o4755
-    print(command(sys.executable, "examples/desktop/tools/smoke_test.py", str(LAUNCHER),
-                  "--installed", "--expected-version", expected,
-                  "--setuid-sandbox",
-                  "--target-os", "linux", "--target-arch", "x64"))
+    print(
+        command(
+            sys.executable,
+            "examples/desktop/tools/smoke_test.py",
+            str(LAUNCHER),
+            "--installed",
+            "--expected-version",
+            expected,
+            "--setuid-sandbox",
+            "--target-os",
+            "linux",
+            "--target-arch",
+            "x64",
+        )
+    )
     print("DEB_SETUID_SANDBOX_OK " + expected)
 
 
 def mime_icon_smoke():
     with display_server() as display:
-        subprocess.run([sys.executable, "tools/ci/linux_mime_icon_smoke.py", "application/x-sample-desktop",
-                                 str(DOCUMENT_ICON), "32", "83"],
-                       env=dict(os.environ, DISPLAY=display), check=True, timeout=30)
+        subprocess.run(
+            [
+                sys.executable,
+                "tools/ci/linux_mime_icon_smoke.py",
+                "application/x-sample-desktop",
+                str(DOCUMENT_ICON),
+                "32",
+                "83",
+            ],
+            env=dict(os.environ, DISPLAY=display),
+            check=True,
+            timeout=30,
+        )
 
 
 def main(directory):
-    if platform.system() != "Linux" or platform.machine().lower() not in ("x86_64", "amd64"):
+    if platform.system() != "Linux" or platform.machine().lower() not in (
+        "x86_64",
+        "amd64",
+    ):
         raise RuntimeError("DEB installation smoke requires native Linux x64")
-    if subprocess.run(["dpkg-query", "--show", PACKAGE], capture_output=True).returncode == 0:
+    if (
+        subprocess.run(
+            ["dpkg-query", "--show", PACKAGE], capture_output=True
+        ).returncode
+        == 0
+    ):
         raise RuntimeError("Sample package already exists; use a disposable host")
     v1 = directory / "deb_v1.deb"
     feed = directory / "deb_v2_feed"
@@ -87,21 +122,35 @@ def main(directory):
         desktop = Path("/usr/share/applications") / (APP_ID + ".desktop")
         command("desktop-file-validate", str(desktop))
         cache = Path("/usr/share/applications/mimeinfo.cache").read_text()
-        assert "x-scheme-handler/sample-desktop=" in cache and APP_ID + ".desktop" in cache
-        assert Path("/usr/share/icons/hicolor/scalable/apps/" + APP_ID + ".svg").is_file()
+        assert (
+            "x-scheme-handler/sample-desktop=" in cache and APP_ID + ".desktop" in cache
+        )
+        assert Path(
+            "/usr/share/icons/hicolor/scalable/apps/" + APP_ID + ".svg"
+        ).is_file()
         mime_icon_smoke()
         launch_smoke("1.0.0")
-        with tempfile.TemporaryDirectory(prefix="electron-installed-") as temporary:
-            temporary = Path(temporary)
+        with tempfile.TemporaryDirectory(prefix="electron-installed-") as _temporary:
+            temporary = Path(_temporary)
             probe = temporary / "document.sample-desktop"
             probe.write_text("sample document")
-            content_type = command("gio", "info", "--attributes=standard::content-type", str(probe))
-            assert "standard::content-type: application/x-sample-desktop" in content_type, content_type
-            assert APP_ID + ".desktop" in command("gio", "mime", "application/x-sample-desktop")
+            content_type = command(
+                "gio", "info", "--attributes=standard::content-type", str(probe)
+            )
+            assert (
+                "standard::content-type: application/x-sample-desktop" in content_type
+            ), content_type
+            assert APP_ID + ".desktop" in command(
+                "gio", "mime", "application/x-sample-desktop"
+            )
             broker = temporary / "bin"
             broker.mkdir()
             # Headless elevation adapter. Downloader and dpkg installation remain real.
-            (broker / "gksudo").write_text("#!" + sys.executable + "\n" + '''import os, pathlib, shlex, subprocess, sys
+            (broker / "gksudo").write_text(
+                "#!"
+                + sys.executable
+                + "\n"
+                + """import os, pathlib, shlex, subprocess, sys
 args = sys.argv[1:]
 assert args[0] == "--message"
 args = args[2:]
@@ -117,9 +166,12 @@ assert package.is_file() and package.name == "Sample-2.0.0.deb"
 assert package.is_relative_to(pathlib.Path(os.environ["XDG_CACHE_HOME"]).resolve())
 result = subprocess.run(["/usr/bin/sudo", "-n", "dpkg", "-i", str(package)])
 sys.exit(result.returncode)
-''')
+"""
+            )
             (broker / "gksudo").chmod(0o755)
-            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), partial(FeedHandler, directory=str(feed)))
+            server = cast(Any, http.server.ThreadingHTTPServer)(
+                ("127.0.0.1", 0), partial(FeedHandler, directory=str(feed))
+            )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
@@ -128,17 +180,40 @@ sys.exit(result.returncode)
                         server.corrupt = reject
                         home = temporary / ("reject" if reject else "install")
                         home.mkdir()
-                        environment = dict(os.environ, DISPLAY=display, HOME=str(home),
-                                           XDG_CONFIG_HOME=str(home / "config"), XDG_CACHE_HOME=str(home / "cache"),
-                                           PATH=str(broker) + os.pathsep + os.environ["PATH"],
-                                           RULES_ELECTRON_UPDATE_FEED=f"http://127.0.0.1:{server.server_port}/")
+                        environment = dict(
+                            os.environ,
+                            DISPLAY=display,
+                            HOME=str(home),
+                            XDG_CONFIG_HOME=str(home / "config"),
+                            XDG_CACHE_HOME=str(home / "cache"),
+                            PATH=str(broker) + os.pathsep + os.environ["PATH"],
+                            RULES_ELECTRON_UPDATE_FEED=f"http://127.0.0.1:{server.server_port}/",
+                        )
                         environment.pop("CHROME_DEVEL_SANDBOX", None)
-                        result = subprocess.run([str(LAUNCHER), "--reject-update-smoke" if reject else "--install-update-smoke",
-                                                 "--disable-gpu", "--disable-dev-shm-usage", "--disable-namespace-sandbox"],
-                                                env=environment, capture_output=True, text=True, timeout=120)
+                        result = subprocess.run(
+                            [
+                                str(LAUNCHER),
+                                "--reject-update-smoke"
+                                if reject
+                                else "--install-update-smoke",
+                                "--disable-gpu",
+                                "--disable-dev-shm-usage",
+                                "--disable-namespace-sandbox",
+                            ],
+                            env=environment,
+                            capture_output=True,
+                            text=True,
+                            timeout=120,
+                        )
                         if result.returncode:
-                            raise RuntimeError(f"Installed updater failed:\n{result.stdout}\n{result.stderr}")
-                        marker = "UPDATE_HASH_REJECTED" if reject else "INSTALLED_UPDATE_SMOKE_OK"
+                            raise RuntimeError(
+                                f"Installed updater failed:\n{result.stdout}\n{result.stderr}"
+                            )
+                        marker = (
+                            "UPDATE_HASH_REJECTED"
+                            if reject
+                            else "INSTALLED_UPDATE_SMOKE_OK"
+                        )
                         assert marker in result.stdout, result.stdout + result.stderr
                         assert version() == ("1.0.0-7" if reject else "2.0.0-7")
                         print(marker)
@@ -156,7 +231,10 @@ sys.exit(result.returncode)
     assert not Path("/usr/share/applications/" + APP_ID + ".desktop").exists()
     assert not Path("/usr/share/mime/packages/" + APP_ID + ".xml").exists()
     assert not DOCUMENT_ICON.exists()
-    assert APP_ID + ".desktop" not in Path("/usr/share/applications/mimeinfo.cache").read_text()
+    assert (
+        APP_ID + ".desktop"
+        not in Path("/usr/share/applications/mimeinfo.cache").read_text()
+    )
     print("DEB_INSTALL_UPDATE_PURGE_OK")
 
 

@@ -1,20 +1,21 @@
 """Reproducible app archives from validated file and ZIP inventories."""
 
-from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass
 import bz2
 import gzip
 import json
 import lzma
 import os
-from pathlib import Path, PurePosixPath
 import shutil
-import subprocess
-import tempfile
 import stat
+import subprocess
 import sys
 import tarfile
-from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED, ZIP_STORED
+import tempfile
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from electron.private.files import read_directories
 
@@ -30,7 +31,15 @@ class Entry:
 
 def relative(name):
     path = PurePosixPath(name)
-    if not path.parts or path.is_absolute() or str(path) != name or ".." in path.parts or "\\" in name or ":" in name or "\0" in name:
+    if (
+        not path.parts
+        or path.is_absolute()
+        or str(path) != name
+        or ".." in path.parts
+        or "\\" in name
+        or ":" in name
+        or "\0" in name
+    ):
         raise ValueError(f"Invalid archive path: {name!r}")
     return name
 
@@ -42,10 +51,16 @@ def validate(entries, platform):
             if str(parent) == ".":
                 continue
             entries.setdefault(str(parent), Entry("directory", 0o755))
-    if platform in ("windows", "macos") and len({name.casefold() for name in entries}) != len(entries):
+    if platform in ("windows", "macos") and len(
+        {name.casefold() for name in entries}
+    ) != len(entries):
         raise ValueError("Case-insensitive archive path collision")
     for name, entry in entries.items():
-        if any(entries[str(p)].kind != "directory" for p in PurePosixPath(name).parents if str(p) != "."):
+        if any(
+            entries[str(p)].kind != "directory"
+            for p in PurePosixPath(name).parents
+            if str(p) != "."
+        ):
             raise ValueError(f"Archive file/directory collision: {name}")
         if entry.kind != "symlink":
             continue
@@ -54,7 +69,8 @@ def validate(entries, platform):
 
 def resolve(entries, name):
     pending = list(PurePosixPath(relative(name)).parts)
-    resolved, expansions = [], 0
+    resolved: Any = []
+    expansions = 0
     while pending:
         component = pending.pop(0)
         if component in ("", "."):
@@ -72,7 +88,11 @@ def resolve(entries, name):
             if expansions > 40:
                 raise ValueError(f"Cyclic archive symlink: {name}")
             target = node.target
-            if not target or PurePosixPath(target).is_absolute() or any(c in target for c in ("\\", ":", "\0")):
+            if (
+                not target
+                or PurePosixPath(target).is_absolute()
+                or any(c in target for c in ("\\", ":", "\0"))
+            ):
                 raise ValueError(f"Invalid archive symlink: {name}")
             pending = target.split("/") + pending
         else:
@@ -96,13 +116,23 @@ def inventory(source, platform, declared_tree=False):
                     if declared_tree and os.path.isabs(target) and path.is_file():
                         # Local Bazel sandboxes project declared tree leaves as absolute file links.
                         metadata = path.stat()
-                        entries[key] = Entry("file", 0o755 if metadata.st_mode & 0o111 else 0o644, metadata.st_size, path)
+                        entries[key] = Entry(
+                            "file",
+                            0o755 if metadata.st_mode & 0o111 else 0o644,
+                            metadata.st_size,
+                            path,
+                        )
                     else:
                         entries[key] = Entry("symlink", 0o777, target=target)
                 elif stat.S_ISDIR(mode):
                     entries[key] = Entry("directory", 0o755)
                 elif stat.S_ISREG(mode):
-                    entries[key] = Entry("file", 0o755 if mode & 0o111 else 0o644, path.stat().st_size, path)
+                    entries[key] = Entry(
+                        "file",
+                        0o755 if mode & 0o111 else 0o644,
+                        path.stat().st_size,
+                        path,
+                    )
                 else:
                     raise ValueError(f"Unsupported archive file type: {key}")
         validate(entries, platform)
@@ -111,12 +141,23 @@ def inventory(source, platform, declared_tree=False):
         if platform not in ("macos", "linux"):
             raise ValueError("Only Linux and macOS app inputs may be ZIPs")
         with ZipFile(source) as archive:
-            stripped = [info.filename[:-1] if info.is_dir() else info.filename for info in archive.infolist()]
+            stripped = [
+                info.filename[:-1] if info.is_dir() else info.filename
+                for info in archive.infolist()
+            ]
             for name in stripped:
                 relative(name)
             root_names = {name.split("/", 1)[0] for name in stripped}
-            linux_root = (next(iter(root_names)) if platform == "linux" and len(root_names) == 1 and
-                          all("/" in name or info.is_dir() for name, info in zip(stripped, archive.infolist())) else None)
+            linux_root = (
+                next(iter(root_names))
+                if platform == "linux"
+                and len(root_names) == 1
+                and all(
+                    "/" in name or info.is_dir()
+                    for name, info in zip(stripped, archive.infolist())
+                )
+                else None
+            )
             roots = set()
             names = set()
             for info in archive.infolist():
@@ -141,9 +182,13 @@ def inventory(source, platform, declared_tree=False):
                 elif stat.S_ISLNK(mode):
                     if info.file_size > 65536:
                         raise ValueError("Archive symlink target too large")
-                    entries[key] = Entry("symlink", 0o777, target=archive.read(info).decode("utf-8"))
+                    entries[key] = Entry(
+                        "symlink", 0o777, target=archive.read(info).decode("utf-8")
+                    )
                 elif kind in (0, stat.S_IFREG) and not info.is_dir():
-                    entries[key] = Entry("file", 0o755 if mode & 0o111 else 0o644, info.file_size, info)
+                    entries[key] = Entry(
+                        "file", 0o755 if mode & 0o111 else 0o644, info.file_size, info
+                    )
                 else:
                     raise ValueError(f"Unsupported archive file type: {name}")
             if platform == "macos" and len(roots) != 1:
@@ -175,11 +220,34 @@ def sevenzip_archive(members, open_entry, tool, level, output):
         for name, entry in reversed(members):
             os.utime(root / name, (315532800, 315532800), follow_symlinks=False)
         Path(output).unlink(missing_ok=True)
-        subprocess.run([tool, "a", "-t7z", "-snl", "-mx=" + str(level),
-                        "-m0=Copy" if not level else "-m0=LZMA2:d1m", "-mmt=2", "-ms=off",
-                        "-mtc=off", "-mta=off", "-mtm=off", "-bd", "-bso0", "-bsp0",
-                        output, "./" + members[0][0]], cwd=root,
-                       env={"PATH": "", "LC_ALL": "C.UTF-8", "TZ": "UTC", "SOURCE_DATE_EPOCH": "0"}, check=True)
+        subprocess.run(
+            [
+                tool,
+                "a",
+                "-t7z",
+                "-snl",
+                "-mx=" + str(level),
+                "-m0=Copy" if not level else "-m0=LZMA2:d1m",
+                "-mmt=2",
+                "-ms=off",
+                "-mtc=off",
+                "-mta=off",
+                "-mtm=off",
+                "-bd",
+                "-bso0",
+                "-bsp0",
+                output,
+                "./" + members[0][0],
+            ],
+            cwd=root,
+            env={
+                "PATH": "",
+                "LC_ALL": "C.UTF-8",
+                "TZ": "UTC",
+                "SOURCE_DATE_EPOCH": "0",
+            },
+            check=True,
+        )
 
 
 def write_tar(members, open_entry, stream):
@@ -187,7 +255,11 @@ def write_tar(members, open_entry, stream):
         for name, entry in members:
             info = tarfile.TarInfo(name)
             info.mode = entry.mode
-            info.type = {"file": tarfile.REGTYPE, "directory": tarfile.DIRTYPE, "symlink": tarfile.SYMTYPE}[entry.kind]
+            info.type = {
+                "file": tarfile.REGTYPE,
+                "directory": tarfile.DIRTYPE,
+                "symlink": tarfile.SYMTYPE,
+            }[entry.kind]
             info.linkname = entry.target
             info.size = entry.size if entry.kind == "file" else 0
             if entry.kind == "file":
@@ -201,41 +273,85 @@ def compressed_tar(members, open_entry, format, tool, level, output):
     if not tool:
         raise ValueError(format + " archives require a declared execution tool")
     tool, output = str(Path(tool).resolve()), Path(output).resolve()
-    environment = {"PATH": "", "LC_ALL": "C.UTF-8", "TZ": "UTC", "SOURCE_DATE_EPOCH": "0"}
-    with tempfile.TemporaryDirectory(prefix="electron-tar-", dir=output.parent) as temporary:
+    environment = {
+        "PATH": "",
+        "LC_ALL": "C.UTF-8",
+        "TZ": "UTC",
+        "SOURCE_DATE_EPOCH": "0",
+    }
+    with tempfile.TemporaryDirectory(
+        prefix="electron-tar-", dir=output.parent
+    ) as temporary:
         directory = Path(temporary)
         tar = directory / (members[0][0] + ".tar")
-        with tar.open('wb') as destination:
+        with tar.open("wb") as destination:
             write_tar(members, open_entry, destination)
         tar.chmod(0o644)
         os.utime(tar, (0, 0))
         compressed = directory / ("release." + format)
-        if format == 'tar.lz':
-            with compressed.open('wb') as destination:
-                subprocess.run([tool, '-c', '-' + str(level), './' + tar.name], cwd=directory,
-                               env=environment, stdout=destination, check=True)
+        if format == "tar.lz":
+            with compressed.open("wb") as destination:
+                subprocess.run(
+                    [tool, "-c", "-" + str(level), "./" + tar.name],
+                    cwd=directory,
+                    env=environment,
+                    stdout=destination,
+                    check=True,
+                )
         else:
-            subprocess.run([tool, 'a', '-t7z', '-mx=' + str(level),
-                            '-m0=Copy' if not level else '-m0=LZMA2:d1m', '-mmt=2', '-ms=off',
-                            '-mtc=off', '-mta=off', '-mtm=off', '-bd', '-bso0', '-bsp0',
-                            str(compressed), './' + tar.name], cwd=directory, env=environment, check=True)
+            subprocess.run(
+                [
+                    tool,
+                    "a",
+                    "-t7z",
+                    "-mx=" + str(level),
+                    "-m0=Copy" if not level else "-m0=LZMA2:d1m",
+                    "-mmt=2",
+                    "-ms=off",
+                    "-mtc=off",
+                    "-mta=off",
+                    "-mtm=off",
+                    "-bd",
+                    "-bso0",
+                    "-bsp0",
+                    str(compressed),
+                    "./" + tar.name,
+                ],
+                cwd=directory,
+                env=environment,
+                check=True,
+            )
         os.replace(compressed, output)
 
 
 def write_zip(members, open_entry, output, compression_level):
     with ZipFile(output, "w") as archive:
         for name, entry in members:
-            info = ZipInfo(name + ("/" if entry.kind == "directory" else ""), (1980, 1, 1, 0, 0, 0))
+            info = ZipInfo(
+                name + ("/" if entry.kind == "directory" else ""), (1980, 1, 1, 0, 0, 0)
+            )
             info.create_system = 3
-            mode = {"file": stat.S_IFREG, "directory": stat.S_IFDIR, "symlink": stat.S_IFLNK}[entry.kind] | entry.mode
-            info.external_attr = (mode << 16) | (0x10 if entry.kind == "directory" else 0)
+            mode = {
+                "file": stat.S_IFREG,
+                "directory": stat.S_IFDIR,
+                "symlink": stat.S_IFLNK,
+            }[entry.kind] | entry.mode
+            info.external_attr = (mode << 16) | (
+                0x10 if entry.kind == "directory" else 0
+            )
             info.compress_type = ZIP_DEFLATED if compression_level else ZIP_STORED
-            info._compresslevel = compression_level
+            setattr(info, "_compresslevel", compression_level)
             if entry.kind == "file":
-                with open_entry(entry) as content, archive.open(info, "w", force_zip64=True) as destination:
+                with (
+                    open_entry(entry) as content,
+                    archive.open(info, "w", force_zip64=True) as destination,
+                ):
                     shutil.copyfileobj(content, destination)
             else:
-                archive.writestr(info, entry.target.encode("utf-8") if entry.kind == "symlink" else b"")
+                archive.writestr(
+                    info,
+                    entry.target.encode("utf-8") if entry.kind == "symlink" else b"",
+                )
 
 
 def split_archive(source, output, part_size=64 * 1024**2):
@@ -246,20 +362,41 @@ def split_archive(source, output, part_size=64 * 1024**2):
         while block := content.read(part_size):
             (output / f"{count:08d}").write_bytes(block)
             count += 1
-    (output / "index.json").write_text(json.dumps({"parts": count, "size": Path(source).stat().st_size}) + "\n")
+    (output / "index.json").write_text(
+        json.dumps({"parts": count, "size": Path(source).stat().st_size}) + "\n"
+    )
 
 
-def create_archive(source, platform, root_name, format, compression_level, output, directory_manifest="", sevenzip="", lzip="", split_zip_output=False):
+def create_archive(
+    source,
+    platform,
+    root_name,
+    format,
+    compression_level,
+    output,
+    directory_manifest="",
+    sevenzip="",
+    lzip="",
+    split_zip_output=False,
+    source_is_tree=False,
+):
     relative(root_name)
     if "/" in root_name or platform not in ("linux", "windows", "macos"):
         raise ValueError("Expected one archive root and a supported platform")
     if platform == "macos" and not root_name.endswith(".app"):
         raise ValueError("macOS archive root must end in .app")
-    if format not in ("zip", "tar", "tar.gz", "tar.xz", "tar.bz2", "7z", "tar.lz", "tar.7z") or not 0 <= compression_level <= 9:
+    if (
+        format
+        not in ("zip", "tar", "tar.gz", "tar.xz", "tar.bz2", "7z", "tar.lz", "tar.7z")
+        or not 0 <= compression_level <= 9
+    ):
         raise ValueError("Invalid archive format or compression level")
     if format == "tar.bz2" and compression_level == 0:
         raise ValueError("tar.bz2 compression level must be between 1 and 9")
-    with inventory(Path(source), platform) as (entries, open_entry):
+    with inventory(Path(source), platform, declared_tree=source_is_tree) as (
+        entries,
+        open_entry,
+    ):
         if directory_manifest:
             for path in read_directories(directory_manifest):
                 path = str(path)
@@ -267,11 +404,20 @@ def create_archive(source, platform, root_name, format, compression_level, outpu
                     raise ValueError(f"Archive file/directory collision: {path}")
                 entries[path] = Entry("directory", 0o755)
             validate(entries, platform)
-        members = [(root_name, Entry("directory", 0o755))] + [(root_name + "/" + name, entry) for name, entry in sorted(entries.items())]
+        members = [(root_name, Entry("directory", 0o755))] + [
+            (root_name + "/" + name, entry) for name, entry in sorted(entries.items())
+        ]
         if format == "7z":
             sevenzip_archive(members, open_entry, sevenzip, compression_level, output)
-        elif format in ('tar.lz', 'tar.7z'):
-            compressed_tar(members, open_entry, format, lzip if format == 'tar.lz' else sevenzip, compression_level, output)
+        elif format in ("tar.lz", "tar.7z"):
+            compressed_tar(
+                members,
+                open_entry,
+                format,
+                lzip if format == "tar.lz" else sevenzip,
+                compression_level,
+                output,
+            )
         elif format == "zip":
             if split_zip_output:
                 with tempfile.TemporaryDirectory() as work:
@@ -282,10 +428,23 @@ def create_archive(source, platform, root_name, format, compression_level, outpu
                 write_zip(members, open_entry, output, compression_level)
         else:
             with Path(output).open("wb") as raw:
+                stream: Any
                 if format == "tar.gz":
-                    stream = gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=compression_level)
+                    stream = gzip.GzipFile(
+                        filename="",
+                        mode="wb",
+                        fileobj=raw,
+                        mtime=0,
+                        compresslevel=compression_level,
+                    )
                 elif format == "tar.xz":
-                    stream = lzma.LZMAFile(raw, mode="w", format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC64, preset=compression_level)
+                    stream = lzma.LZMAFile(  # noqa: SIM115
+                        raw,
+                        mode="w",
+                        format=lzma.FORMAT_XZ,
+                        check=lzma.CHECK_CRC64,
+                        preset=compression_level,
+                    )
                 elif format == "tar.bz2":
                     stream = bz2.BZ2File(raw, mode="w", compresslevel=compression_level)
                 else:

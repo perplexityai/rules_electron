@@ -1,10 +1,10 @@
 """Sign an app snapshot, package its DMG, then sign and optionally notarize it."""
 
 import argparse
-from pathlib import Path
 import plistlib
 import sys
 import tempfile
+from pathlib import Path
 
 from electron.private.dmg import create_dmg
 from electron.tools import release_dmg, sign_macos
@@ -22,11 +22,22 @@ def distribute(args):
         sign_macos.credential(args.api_key_env)
     elif args.api_key_env:
         raise ValueError("Signing-only client does not accept notary credentials")
-    with tempfile.TemporaryDirectory(prefix=".electron-distribution-", dir=output.parent) as directory:
+    with tempfile.TemporaryDirectory(
+        prefix=".electron-distribution-", dir=output.parent
+    ) as directory:
         root = Path(directory)
         signed = root / "signed.zip"
-        sign_macos.release(argparse.Namespace(**dict(vars(args), input=source, output=signed,
-                                                    sign_only=True, api_key_env=None)))
+        sign_macos.release(
+            argparse.Namespace(
+                **dict(
+                    vars(args),
+                    input=source,
+                    output=signed,
+                    sign_only=True,
+                    api_key_env=None,
+                )
+            )
+        )
         bundle = extract(signed, root)
         info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
         identifier = info.get("CFBundleIdentifier", "")
@@ -35,14 +46,28 @@ def distribute(args):
         image = root / "unsigned.dmg"
         icon_name = info.get("CFBundleIconFile", "")
         icon = bundle / "Contents/Resources" / icon_name if icon_name else None
-        if icon_name and (Path(icon_name).name != icon_name or not icon.is_file()):
+        if icon_name and (
+            Path(icon_name).name != icon_name or icon is None or not icon.is_file()
+        ):
             raise ValueError("Invalid app icon reference")
-        create_dmg(bundle, bundle.name, args.volume_name or bundle.stem, args.source_date_epoch,
-                   True, backend(args.xorriso), backend(args.converter), image,
-                   finder_window=(100, 100, 640, 400), icon_size=80,
-                   volume_icon=str(icon) if icon else "")
-        release_dmg.release(argparse.Namespace(**dict(vars(args), input=image, output=output,
-                                                     identifier=identifier)))
+        create_dmg(
+            bundle,
+            bundle.name,
+            args.volume_name or bundle.stem,
+            args.source_date_epoch,
+            True,
+            backend(args.xorriso),
+            backend(args.converter),
+            image,
+            finder_window=(100, 100, 640, 400),
+            icon_size=80,
+            volume_icon=str(icon) if icon else "",
+        )
+        release_dmg.release(
+            argparse.Namespace(
+                **dict(vars(args), input=image, output=output, identifier=identifier)
+            )
+        )
 
 
 def main(argv=None):
@@ -59,7 +84,9 @@ def main(argv=None):
     except Exception:
         print("MACOS_DISTRIBUTION_FAILED", file=sys.stderr)
         return 1
-    print("MACOS_DISTRIBUTION_SIGNED" if args.sign_only else "MACOS_DISTRIBUTION_RELEASED")
+    print(
+        "MACOS_DISTRIBUTION_SIGNED" if args.sign_only else "MACOS_DISTRIBUTION_RELEASED"
+    )
     return 0
 
 
