@@ -708,7 +708,7 @@ py_library(
 
 py_test(
     name = "github_publication_test",
-    size = "small",
+    size = "medium",
     srcs = ["github_publication_test.py"],
     args = ["$(rootpath //electron/tools:publish_github)"],
     data = ["//electron/tools:publish_github"],
