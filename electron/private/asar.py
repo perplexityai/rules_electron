@@ -2,8 +2,10 @@
 
 import hashlib
 import json
+import os
 import shutil
 import struct
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -27,24 +29,60 @@ def _integrity(path):
     }
 
 
+def _file_metadata(source, force_executable=False):
+    metadata = source.stat()
+    size = metadata.st_size
+    if size > 0xFFFFFFFF:
+        raise ValueError(f"ASAR file exceeds 4 GiB limit: {source}")
+    executable = force_executable or bool(metadata.st_mode & 0o111)
+    return size, executable, _integrity(source)
+
+
 def create_archive(
     files,
     destination,
     unpacked=(),
     symlinks=None,
     directories=(),
+    executable_files=(),
 ):
     """Write declared files, directories and links; hash the raw JSON header."""
     directories = set(directories)
     index = ArchivePaths(files, symlinks, directories)
     unpacked = set(unpacked)
+    executable_files = set(executable_files)
     missing = unpacked - files.keys()
     if missing:
         raise ValueError(f"ASAR unpacked paths not declared: {sorted(missing)}")
+    ordered_names = sorted(files.keys() | index.links.keys() | directories)
+    file_names = [
+        name
+        for name in ordered_names
+        if name not in directories and name not in index.links
+    ]
+    workers = min(32, max(1, (os.cpu_count() or 4) * 2))
+    if len(file_names) > 1 and workers > 1:
+        with ThreadPoolExecutor(max_workers=min(workers, len(file_names))) as pool:
+            metadata_map = dict(
+                zip(
+                    file_names,
+                    pool.map(
+                        lambda name: _file_metadata(
+                            files[name], name in executable_files
+                        ),
+                        file_names,
+                    ),
+                )
+            )
+    else:
+        metadata_map = {
+            name: _file_metadata(files[name], name in executable_files)
+            for name in file_names
+        }
     header: Any = {"files": {}}
     offset = 0
     packed_sources = []
-    for name in sorted(files.keys() | index.links.keys() | directories):
+    for name in ordered_names:
         node = header
         parts = name.split("/")
         for part in parts[:-1]:
@@ -56,17 +94,15 @@ def create_archive(
             node["files"][parts[-1]] = {"link": index.links[name]}
             continue
         source = files[name]
-        size = source.stat().st_size
-        if size > 0xFFFFFFFF:
-            raise ValueError(f"ASAR file exceeds 4 GiB limit: {name}")
-        entry = {"size": size, "integrity": _integrity(source)}
+        size, executable, integrity = metadata_map[name]
+        entry = {"size": size, "integrity": integrity}
         if name in unpacked:
             entry["unpacked"] = True
         else:
             entry["offset"] = str(offset)
             offset += size
             packed_sources.append(source)
-        if source.stat().st_mode & 0o111:
+        if executable:
             entry["executable"] = True
         node["files"][parts[-1]] = entry
 
@@ -82,12 +118,32 @@ def create_archive(
         archive.write(header_pickle)
         for source in packed_sources:
             with source.open("rb") as content:
-                shutil.copyfileobj(content, archive)
-    for name in sorted(unpacked):
-        output = Path(str(destination) + ".unpacked") / name
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(files[name], output)
-        output.chmod(0o755 if files[name].stat().st_mode & 0o111 else 0o644)
+                shutil.copyfileobj(content, archive, 1024 * 1024)
+    if unpacked:
+        unpacked_root = Path(str(destination) + ".unpacked")
+        unpacked_jobs = []
+        created_dirs = set()
+        for name in sorted(unpacked):
+            output = unpacked_root / name
+            if output.parent not in created_dirs:
+                output.parent.mkdir(parents=True, exist_ok=True)
+                created_dirs.add(output.parent)
+            _, executable, _ = metadata_map[name]
+            unpacked_jobs.append((files[name], output, 0o755 if executable else 0o644))
+
+        def _copy_unpacked(job):
+            src, dst, mode = job
+            shutil.copyfile(src, dst)
+            dst.chmod(mode)
+
+        if len(unpacked_jobs) > 1 and workers > 1:
+            with ThreadPoolExecutor(
+                max_workers=min(workers, len(unpacked_jobs))
+            ) as pool:
+                list(pool.map(_copy_unpacked, unpacked_jobs))
+        else:
+            for job in unpacked_jobs:
+                _copy_unpacked(job)
     return hashlib.sha256(encoded).hexdigest()
 
 

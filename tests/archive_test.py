@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, cast, final
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
-from electron.private.archive import create_archive
+from electron.private.archive import create_archive, inventory, write_zip
 
 RULE_OUTPUTS = sys.argv[1:]
 del sys.argv[1:]
@@ -43,6 +43,15 @@ class ArchiveTest(unittest.TestCase):
         output = self.root / (name + "." + format)
         create_archive(source or self.app, platform, root_name, format, level, output)
         return output
+
+    def test_zip_workers_reproducibility(self) -> None:
+        with inventory(self.app, "linux") as (entries, open_entry):
+            members = sorted(entries.items())
+            serial = self.root / "serial.zip"
+            parallel = self.root / "parallel.zip"
+            write_zip(members, open_entry, serial, 6, workers=1)
+            write_zip(members, open_entry, parallel, 6, workers=4)
+            self.assertEqual(serial.read_bytes(), parallel.read_bytes())
 
     def test_tree_modes_bytes_links_and_reproducibility(self) -> None:
         for format in ("zip", "tar", "tar.gz", "tar.xz", "tar.bz2"):

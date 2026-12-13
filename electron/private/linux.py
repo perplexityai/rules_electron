@@ -3,6 +3,7 @@
 import gzip
 import io
 import json
+import os
 import re
 import shlex
 import struct
@@ -42,20 +43,103 @@ def _desktop_string(value):
     )
 
 
+def _available_cpus():
+    cpu_count = os.cpu_count() or 8
+    try:
+        cpu_count = min(cpu_count, len(os.sched_getaffinity(0)))
+    except (AttributeError, OSError):
+        pass
+    cgroup_checked = False
+    try:
+        for line in Path("/proc/self/cgroup").read_text(encoding="utf-8").splitlines():
+            parts = line.split(":", 2)
+            if len(parts) == 3 and parts[0] == "0":
+                cgroup_rel = parts[2].lstrip("/")
+                for candidate in (
+                    Path("/sys/fs/cgroup") / cgroup_rel / "cpu.max",
+                    Path("/sys/fs/cgroup/cpu.max"),
+                ):
+                    if candidate.is_file():
+                        cgroup_checked = True
+                        quota_str, period_str = (
+                            candidate.read_text(encoding="utf-8").strip().split()[:2]
+                        )
+                        if quota_str != "max":
+                            quota, period = int(quota_str), int(period_str)
+                            if quota > 0 and period > 0:
+                                return max(
+                                    1, min(cpu_count, (quota + period - 1) // period)
+                                )
+                        break
+                break
+    except (OSError, ValueError):
+        pass
+    try:
+        quota_file = Path("/sys/fs/cgroup/cpu/cpu.cfs_quota_us")
+        period_file = Path("/sys/fs/cgroup/cpu/cpu.cfs_period_us")
+        if quota_file.is_file() and period_file.is_file():
+            cgroup_checked = True
+            quota = int(quota_file.read_text(encoding="utf-8").strip())
+            period = int(period_file.read_text(encoding="utf-8").strip())
+            if quota > 0 and period > 0:
+                return max(1, min(cpu_count, (quota + period - 1) // period))
+    except (OSError, ValueError):
+        pass
+    # In Linux sandboxes where /sys/fs/cgroup is hidden, os.cpu_count() reflects
+    # the host rather than the container quota; cap to 8 to avoid oversubscribing
+    # xz memory and CFS quota on standard 8-vCPU workers.
+    if sys.platform.startswith("linux") and not cgroup_checked:
+        return max(1, min(cpu_count, 8))
+    return max(1, min(cpu_count, 16))
+
+
 @contextmanager
-def _compressed_output(output, compression, level, xz):
+def _compressed_output(output, compression, level, xz="", zstd="", threads=0):
     with Path(output).open("wb") as raw:
         if compression == "gzip":
             with gzip.GzipFile(
                 filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=level
             ) as compressed:
                 yield compressed
+        elif compression == "zstd":
+            # Pin thread count to match _zstd_resources so output stays byte-identical
+            # across executors (and omit ZSTD_CLEVEL / ZSTD_NBTHREADS from env).
+            effective_threads = threads if threads > 0 else 4
+            process = subprocess.Popen(
+                [
+                    str(Path(zstd).resolve()),
+                    f"-{level}",
+                    f"-T{effective_threads}",
+                    "--no-progress",
+                    "--stdout",
+                    "-q",
+                ],
+                stdin=subprocess.PIPE,
+                stdout=raw,
+                env={"LC_ALL": "C", "TZ": "UTC"},
+            )
+            try:
+                assert process.stdin is not None
+                yield process.stdin
+                process.stdin.close()
+                if process.wait():
+                    raise ValueError("ZSTD payload compression failed")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
         else:
+            # Always keep at least 2 threads so xz uses its multithreaded
+            # --block-size=16MiB encoder on 1-CPU executors too, preserving
+            # byte-identical output across executor core counts.
+            effective_threads = max(
+                2, threads if threads > 0 else min(_available_cpus(), 16)
+            )
             process = subprocess.Popen(
                 [
                     str(Path(xz).resolve()),
                     "--format=xz",
-                    "--threads=8",
+                    f"--threads={effective_threads}",
                     "--block-size=16MiB",
                     "--memlimit-compress=0",
                     "--no-adjust",
@@ -106,15 +190,22 @@ def create_payload(
     compression="gzip",
     compression_level=9,
     xz="",
+    zstd="",
+    bin_wrapper=True,
 ):
+    min_level = 1 if compression == "zstd" else 0
+    max_level = 19 if compression == "zstd" else 9
     if (
-        compression not in ("gzip", "xz")
+        compression not in ("gzip", "xz", "zstd")
         or not isinstance(compression_level, int)
-        or not 0 <= compression_level <= 9
+        or isinstance(compression_level, bool)
+        or not min_level <= compression_level <= max_level
     ):
         raise ValueError("Invalid Linux payload compression")
     if compression == "xz" and not xz:
         raise ValueError("XZ payloads require a declared execution tool")
+    if compression == "zstd" and not zstd:
+        raise ValueError("ZSTD payloads require a declared execution tool")
     with inventory(Path(app), "linux", declared_tree=app_is_tree) as (
         app_entries,
         open_app,
@@ -146,6 +237,8 @@ def create_payload(
             compression,
             compression_level,
             xz,
+            zstd,
+            bin_wrapper,
         )
 
 
@@ -176,6 +269,8 @@ def _create_payload(
     compression,
     compression_level,
     xz,
+    zstd="",
+    bin_wrapper=True,
 ):
     if package_type not in ("deb", "rpm"):
         raise ValueError("Unsupported Linux package type")
@@ -184,12 +279,14 @@ def _create_payload(
     _identifier(executable_name, "executable_name")
     if architecture not in ("amd64", "arm64"):
         raise ValueError("Unsupported Linux package architecture")
-    if not _RE_2.fullmatch(revision):
+    if revision != "" and not _RE_2.fullmatch(revision):
         raise ValueError("Invalid Linux package revision")
     package = json.loads(Path(package_json).read_text(encoding="utf-8"))
     version = _version(package.get("version"))
     upstream, separator, prerelease = version.partition("-")
-    deb_version = upstream + ("~" + prerelease if separator else "") + "-" + revision
+    deb_version = upstream + ("~" + prerelease if separator else "")
+    if revision != "":
+        deb_version += "-" + revision
     executable = app_entries.get(executable_name)
     if (
         executable is None
@@ -270,10 +367,6 @@ def _create_payload(
     }
     generated = {
         prefix + "/resources/package-type": ((package_type + "\n").encode(), 0o644),
-        "usr/bin/" + executable_name: (
-            ("#!/bin/sh\nexec " + shlex.quote(launch) + ' "$@"\n').encode(),
-            0o755,
-        ),
         "usr/share/applications/" + desktop_id + ".desktop": (
             (
                 "[Desktop Entry]\n"
@@ -283,6 +376,11 @@ def _create_payload(
             0o644,
         ),
     }
+    if bin_wrapper:
+        generated["usr/bin/" + executable_name] = (
+            ("#!/bin/sh\nexec " + shlex.quote(launch) + ' "$@"\n').encode(),
+            0o755,
+        )
     if file_associations:
         generated["usr/share/mime/packages/" + app_id + ".xml"] = (
             ET.tostring(mime_info, encoding="utf-8", xml_declaration=True),
@@ -387,9 +485,14 @@ def _create_payload(
     }
     if directories & (entries.keys() | generated.keys()):
         raise ValueError("Linux payload file/directory collision")
-    with _compressed_output(output, compression, compression_level, xz) as compressed:
+    with _compressed_output(
+        output, compression, compression_level, xz, zstd
+    ) as compressed:
         with tarfile.open(
-            fileobj=compressed, mode="w|", format=tarfile.PAX_FORMAT
+            fileobj=compressed,
+            mode="w|",
+            format=tarfile.PAX_FORMAT,
+            bufsize=1024 * 1024,
         ) as archive:
             for name in sorted(directories | set(entries) | set(generated)):
                 info = tarfile.TarInfo(name)

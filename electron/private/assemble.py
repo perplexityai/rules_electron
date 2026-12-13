@@ -1,9 +1,12 @@
 """Assemble a relocatable Linux Electron distribution from declared inputs."""
 
 import json
+import os
 import posixpath
 import shutil
 import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
 from electron.private.asar import create_archive, header_hash as archive_header_hash
@@ -374,7 +377,11 @@ def assemble(
         extract_runtime(
             runtime_archive, output, platform, exclude_files, paths, runtime_languages
         )
+    copy_jobs = []
+    created_dirs = set()
     for path, entry in sorted(paths.items()):
+        if asar and path.is_relative_to(app_prefix):
+            continue
         destination = output / str(path)
         if entry.get("empty_directory"):
             destination.mkdir(parents=True, exist_ok=True)
@@ -382,18 +389,32 @@ def assemble(
         if "symlink" in entry:
             continue
         source = Path(entry["source"])
-        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.parent not in created_dirs:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            created_dirs.add(destination.parent)
+        copy_jobs.append((source, destination, entry.get("executable", False)))
+
+    def _copy_entry(job):
+        source, destination, force_executable = job
         shutil.copyfile(source, destination)
-        executable = entry.get("executable", False) or bool(
-            source.stat().st_mode & 0o111
-        )
+        executable = force_executable or bool(source.stat().st_mode & 0o111)
         destination.chmod(0o755 if executable else 0o644)
+
+    workers = min(32, max(1, (os.cpu_count() or 4) * 2))
+    if len(copy_jobs) > 1 and workers > 1:
+        with ThreadPoolExecutor(max_workers=min(workers, len(copy_jobs))) as pool:
+            list(pool.map(_copy_entry, copy_jobs))
+    else:
+        for job in copy_jobs:
+            _copy_entry(job)
     for path, entry in sorted(paths.items()):
+        if asar and path.is_relative_to(app_prefix):
+            continue
         if "symlink" in entry:
             destination = output / str(path)
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.symlink_to(entry["symlink"])
-    if remove_package_scripts:
+    if remove_package_scripts and not asar:
         package.pop("scripts", None)
         (output / package_path).write_text(
             json.dumps(
@@ -404,15 +425,47 @@ def assemble(
     header_hash = None
     if asar:
         archive = output / resources / "app.asar"
-        header_hash = create_archive(
-            {name: output / path for name, path in app_files.items()},
-            archive,
-            asar_unpacked,
-            asar_symlinks,
-            app_directories,
-        )
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        asar_sources = {
+            name: Path(paths[path]["source"]) for name, path in app_files.items()
+        }
+        asar_executables = {
+            name
+            for name, path in app_files.items()
+            if paths[path].get("executable", False)
+        }
+        if remove_package_scripts:
+            package.pop("scripts", None)
+            with tempfile.TemporaryDirectory(prefix="electron-pkg-") as temp_dir:
+                stripped_pkg = Path(temp_dir) / "package.json"
+                stripped_pkg.write_text(
+                    json.dumps(
+                        package,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                )
+                stripped_pkg.chmod(0o644)
+                asar_sources["package.json"] = stripped_pkg
+                header_hash = create_archive(
+                    asar_sources,
+                    archive,
+                    asar_unpacked,
+                    asar_symlinks,
+                    app_directories,
+                    executable_files=asar_executables,
+                )
+        else:
+            header_hash = create_archive(
+                asar_sources,
+                archive,
+                asar_unpacked,
+                asar_symlinks,
+                app_directories,
+                executable_files=asar_executables,
+            )
         archive.chmod(0o644)
-        shutil.rmtree(output / app_prefix)
     if platform == "macos":
         brand_macos(
             output,

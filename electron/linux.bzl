@@ -9,12 +9,17 @@ def _xz_resources(_os, _inputs):
 def _xz_large_resources(_os, _inputs):
     return {"cpu": 8, "memory": 8192}
 
+def _zstd_resources(_os, _inputs):
+    return {"cpu": 4, "memory": 2048}
+
 def _payload_impl(ctx):
     app = ctx.attr.app[ElectronAppInfo]
     if app.platform != "linux":
         fail("electron_deb requires an assembled Linux app")
     if ctx.attr.compression == "xz" and not ctx.executable.xz:
         fail("XZ payloads require a declared execution tool")
+    if ctx.attr.compression == "zstd" and not ctx.executable.zstd:
+        fail("ZSTD payloads require a declared execution tool")
     architecture = None
     for name in ["amd64", "arm64"]:
         if ctx.target_platform_has_constraint(getattr(ctx.attr, "_" + name)[platform_common.ConstraintValueInfo]):
@@ -32,6 +37,7 @@ def _payload_impl(ctx):
         "compression": ctx.attr.compression,
         "compression_level": ctx.attr.compression_level,
         "xz": ctx.executable.xz.path if ctx.executable.xz else "",
+        "zstd": ctx.executable.zstd.path if ctx.executable.zstd else "",
         "directory_manifest": directories.path if directories else "",
         "setuid_sandbox": ctx.attr.setuid_sandbox,
         "package_type": ctx.attr.package_type,
@@ -44,7 +50,8 @@ def _payload_impl(ctx):
         "product_name": app.product_name,
         "executable_name": app.executable_name,
         "architecture": architecture,
-        "revision": ctx.attr.revision or getattr(app, "build_number", "") or "1",
+        "revision": (ctx.attr.revision or getattr(app, "build_number", "") or "1") if ctx.attr.include_revision else "",
+        "bin_wrapper": ctx.attr.bin_wrapper,
         "description": ctx.attr.description,
         "categories": ctx.attr.categories,
         "protocols": ctx.attr.protocols,
@@ -52,13 +59,23 @@ def _payload_impl(ctx):
         "icons": [{"source": f.path, "size": size} for t, size in ctx.attr.icons.items() for f in t.files.to_list()],
         "file_association_icons": [{"source": f.path, "mime_type": mime} for t, mime in ctx.attr.file_association_icons.items() for f in t.files.to_list()],
     }))
+    tools = []
+    if ctx.attr.xz:
+        tools.append(ctx.attr.xz[DefaultInfo].files_to_run)
+    if ctx.attr.zstd:
+        tools.append(ctx.attr.zstd[DefaultInfo].files_to_run)
+    resource_set = None
+    if ctx.attr.compression == "xz":
+        resource_set = _xz_resources if ctx.attr.compression_level <= 6 else _xz_large_resources
+    elif ctx.attr.compression == "zstd":
+        resource_set = _zstd_resources
     ctx.actions.run(
         executable = ctx.executable._payload,
         arguments = [manifest.path, ctx.outputs.tar.path, ctx.outputs.version.path],
         inputs = [manifest, app.artifact, app.package_json] + ([directories] if directories else []) + [f for t in ctx.attr.icons.keys() + ctx.attr.file_association_icons.keys() + ctx.attr.payload_files.keys() for f in t.files.to_list()],
         outputs = [ctx.outputs.tar, ctx.outputs.version],
-        tools = [ctx.attr.xz[DefaultInfo].files_to_run] if ctx.attr.xz else [],
-        resource_set = (_xz_resources if ctx.attr.compression_level <= 6 else _xz_large_resources) if ctx.attr.compression == "xz" else None,
+        tools = tools,
+        resource_set = resource_set,
         mnemonic = "ElectronLinuxPayload",
         progress_message = "Packaging Electron Linux payload %{label}",
     )
@@ -67,11 +84,14 @@ _linux_payload = rule(
     implementation = _payload_impl,
     attrs = {
         "app": attr.label(mandatory = True, providers = [ElectronAppInfo]),
-        "compression": attr.string(default = "gzip", values = ["gzip", "xz"]),
+        "compression": attr.string(default = "gzip", values = ["gzip", "xz", "zstd"]),
         "compression_level": attr.int(default = 9),
         "extension": attr.string(default = "gz"),
         "xz": attr.label(executable = True, cfg = "exec", allow_single_file = True),
+        "zstd": attr.label(executable = True, cfg = "exec", allow_single_file = True),
         "revision": attr.string(),
+        "include_revision": attr.bool(default = True),
+        "bin_wrapper": attr.bool(default = True),
         "install_directory": attr.string(),
         "desktop_id": attr.string(),
         "startup_wm_class": attr.string(),
@@ -91,7 +111,7 @@ _linux_payload = rule(
     outputs = {"tar": "%{name}.tar.%{extension}", "version": "%{name}.version"},
 )
 
-def electron_deb(name, app, package_name, maintainer, description, depends, revision = "", icons = {}, protocols = [], file_associations = {}, categories = ["Utility"], preinst = None, postinst = None, prerm = None, postrm = None, setuid_sandbox = False, file_association_icons = {}, install_directory = "", payload_files = {}, desktop_id = "", startup_wm_class = "", compression = "gzip", compression_level = 9, xz = None, **kwargs):
+def electron_deb(name, app, package_name, maintainer, description, depends, revision = None, icons = {}, protocols = [], file_associations = {}, categories = ["Utility"], preinst = None, postinst = None, prerm = None, postrm = None, setuid_sandbox = False, file_association_icons = {}, install_directory = "", payload_files = {}, desktop_id = "", startup_wm_class = "", bin_wrapper = True, compression = "gzip", compression_level = 9, xz = None, zstd = None, **kwargs):
     """Build a DEB with desktop integration; scripts are declared inputs, never run during packaging.
 
     Args:
@@ -101,7 +121,7 @@ def electron_deb(name, app, package_name, maintainer, description, depends, revi
         maintainer: Maintainer identity.
         description: Package description and desktop comment.
         depends: Explicit Debian runtime dependencies.
-        revision: Debian revision; defaults to app build_number, then 1.
+        revision: Debian revision; defaults to app build_number, then 1. Pass "" to omit the revision suffix.
         icons: PNG sizes or scalable SVG mappings.
         protocols: URI schemes registered by the desktop entry.
         file_associations: MIME types and filename globs.
@@ -116,13 +136,17 @@ def electron_deb(name, app, package_name, maintainer, description, depends, revi
         payload_files: Declared files mapped to package-root-relative destinations, such as service units.
         desktop_id: Desktop entry and icon identifier; defaults to app_id.
         startup_wm_class: Window class matched by the desktop shell; defaults to package name.
-        compression: gzip or xz payload compression.
-        compression_level: Compressor level from 0 through 9.
+        bin_wrapper: Emit a /usr/bin/<executable_name> launcher wrapper script; set False when managed by maintainer scripts.
+        compression: gzip, xz, or zstd payload compression.
+        compression_level: Compressor level (0 through 9 for gzip/xz; 1 through 19 for zstd).
         xz: Optional execution tool override; xz compression defaults to the native Bazel XZ CLI.
+        zstd: Optional execution tool override; zstd compression defaults to the native Bazel ZSTD CLI.
         **kwargs: Standard target attributes, including visibility.
     """
     compatible = ["@platforms//os:linux"] + kwargs.pop("target_compatible_with", [])
-    extension = "xz" if compression == "xz" else "gz"
+    extension = {"gzip": "gz", "xz": "xz", "zstd": "zst"}.get(compression)
+    if not extension:
+        fail("Unsupported compression: " + compression)
     _linux_payload(
         name = name + "_payload",
         app = app,
@@ -130,7 +154,10 @@ def electron_deb(name, app, package_name, maintainer, description, depends, revi
         compression_level = compression_level,
         extension = extension,
         xz = (xz or Label("@xz//:xz")) if compression == "xz" else None,
-        revision = revision,
+        zstd = (zstd or Label("@zstd//:zstd_cli")) if compression == "zstd" else None,
+        revision = revision or "",
+        include_revision = revision != "",
+        bin_wrapper = bin_wrapper,
         description = description,
         icons = icons,
         file_association_icons = file_association_icons,

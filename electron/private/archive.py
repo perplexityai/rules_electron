@@ -11,6 +11,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zipfile
+import zlib
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -197,23 +201,46 @@ def inventory(source, platform, declared_tree=False):
             yield entries, lambda entry: archive.open(entry.source)
 
 
+SEVENZIP_THREADS = "8"
+
+
 def sevenzip_archive(members, open_entry, tool, level, output):
     if not tool:
         raise ValueError("7z archives require a declared execution tool")
     tool, output = str(Path(tool).resolve()), str(Path(output).resolve())
     with tempfile.TemporaryDirectory(prefix="electron-7z-") as temporary:
         root = Path(temporary)
+        copy_jobs = []
+        created_dirs = set()
         for name, entry in members:
             destination = root / name
             if entry.kind == "symlink":
                 continue
-            destination.parent.mkdir(parents=True, exist_ok=True)
+            if destination.parent not in created_dirs:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                created_dirs.add(destination.parent)
             if entry.kind == "directory":
                 destination.mkdir(exist_ok=True)
+                destination.chmod(entry.mode)
+            elif isinstance(entry.source, Path):
+                copy_jobs.append((entry.source, destination, entry.mode))
             else:
                 with open_entry(entry) as source, destination.open("wb") as target:
                     shutil.copyfileobj(source, target, 1024**2)
-            destination.chmod(entry.mode)
+                destination.chmod(entry.mode)
+
+        def _stage_file(job):
+            src, dst, mode = job
+            shutil.copyfile(src, dst)
+            dst.chmod(mode)
+
+        workers = min(32, max(1, (os.cpu_count() or 4) * 2))
+        if len(copy_jobs) > 1 and workers > 1:
+            with ThreadPoolExecutor(max_workers=min(workers, len(copy_jobs))) as pool:
+                list(pool.map(_stage_file, copy_jobs))
+        else:
+            for job in copy_jobs:
+                _stage_file(job)
         for name, entry in members:
             if entry.kind == "symlink":
                 (root / name).symlink_to(entry.target)
@@ -228,7 +255,7 @@ def sevenzip_archive(members, open_entry, tool, level, output):
                 "-snl",
                 "-mx=" + str(level),
                 "-m0=Copy" if not level else "-m0=LZMA2:d1m",
-                "-mmt=2",
+                "-mmt=" + SEVENZIP_THREADS,
                 "-ms=off",
                 "-mtc=off",
                 "-mta=off",
@@ -251,7 +278,12 @@ def sevenzip_archive(members, open_entry, tool, level, output):
 
 
 def write_tar(members, open_entry, stream):
-    with tarfile.open(fileobj=stream, mode="w|", format=tarfile.PAX_FORMAT) as archive:
+    with tarfile.open(
+        fileobj=stream,
+        mode="w|",
+        format=tarfile.PAX_FORMAT,
+        bufsize=1024 * 1024,
+    ) as archive:
         for name, entry in members:
             info = tarfile.TarInfo(name)
             info.mode = entry.mode
@@ -306,7 +338,7 @@ def compressed_tar(members, open_entry, format, tool, level, output):
                     "-t7z",
                     "-mx=" + str(level),
                     "-m0=Copy" if not level else "-m0=LZMA2:d1m",
-                    "-mmt=2",
+                    "-mmt=" + SEVENZIP_THREADS,
                     "-ms=off",
                     "-mtc=off",
                     "-mta=off",
@@ -324,34 +356,158 @@ def compressed_tar(members, open_entry, format, tool, level, output):
         os.replace(compressed, output)
 
 
-def write_zip(members, open_entry, output, compression_level):
+def _deflate_file(source, level):
+    compressor = zlib.compressobj(level, zlib.DEFLATED, -15)
+    spooled = tempfile.SpooledTemporaryFile(  # noqa: SIM115
+        max_size=32 * 1024 * 1024
+    )
+    crc = 0
+    file_size = 0
+    compress_size = 0
+    try:
+        with source.open("rb") as content:
+            while block := content.read(1024 * 1024):
+                file_size += len(block)
+                crc = zlib.crc32(block, crc)
+                chunk = compressor.compress(block)
+                if chunk:
+                    spooled.write(chunk)
+                    compress_size += len(chunk)
+        tail = compressor.flush()
+        if tail:
+            spooled.write(tail)
+            compress_size += len(tail)
+        spooled.seek(0)
+        return file_size, crc & 0xFFFFFFFF, compress_size, spooled
+    except Exception:
+        spooled.close()
+        raise
+
+
+def _zip_info(name, entry, compression_level):
+    info = ZipInfo(
+        name + ("/" if entry.kind == "directory" else ""), (1980, 1, 1, 0, 0, 0)
+    )
+    info.create_system = 3
+    mode = {
+        "file": stat.S_IFREG,
+        "directory": stat.S_IFDIR,
+        "symlink": stat.S_IFLNK,
+    }[entry.kind] | entry.mode
+    info.external_attr = (mode << 16) | (0x10 if entry.kind == "directory" else 0)
+    info.compress_type = ZIP_DEFLATED if compression_level else ZIP_STORED
+    setattr(info, "_compresslevel", compression_level)
+    return info
+
+
+def _write_deflated_entry(archive, info, file_size, crc, compress_size, spooled):
+    try:
+        fp = archive.fp
+        assert fp is not None
+        info.file_size = file_size
+        info.compress_size = compress_size
+        info.CRC = crc
+        info.header_offset = fp.tell()
+        zip64 = (
+            file_size > zipfile.ZIP64_LIMIT
+            or compress_size > zipfile.ZIP64_LIMIT
+            or info.header_offset > zipfile.ZIP64_LIMIT
+        )
+        if zip64:
+            info.create_version = max(info.create_version, 45)
+            info.extract_version = max(info.extract_version, 45)
+        fp.write(info.FileHeader(zip64))
+        shutil.copyfileobj(spooled, fp, 1024 * 1024)
+        archive.filelist.append(info)
+        archive.NameToInfo[info.filename] = info
+        archive.start_dir = fp.tell()
+        setattr(archive, "_didModify", True)
+    finally:
+        spooled.close()
+
+
+def write_zip(members, open_entry, output, compression_level, workers=None):
+    effective_workers = (
+        max(1, workers) if workers is not None else min(16, max(1, os.cpu_count() or 4))
+    )
+    use_parallel = (
+        compression_level > 0
+        and effective_workers > 1
+        and sum(
+            1
+            for _, entry in members
+            if entry.kind == "file" and isinstance(entry.source, Path)
+        )
+        > 1
+    )
     with ZipFile(output, "w") as archive:
-        for name, entry in members:
-            info = ZipInfo(
-                name + ("/" if entry.kind == "directory" else ""), (1980, 1, 1, 0, 0, 0)
-            )
-            info.create_system = 3
-            mode = {
-                "file": stat.S_IFREG,
-                "directory": stat.S_IFDIR,
-                "symlink": stat.S_IFLNK,
-            }[entry.kind] | entry.mode
-            info.external_attr = (mode << 16) | (
-                0x10 if entry.kind == "directory" else 0
-            )
-            info.compress_type = ZIP_DEFLATED if compression_level else ZIP_STORED
-            setattr(info, "_compresslevel", compression_level)
-            if entry.kind == "file":
-                with (
-                    open_entry(entry) as content,
-                    archive.open(info, "w", force_zip64=True) as destination,
-                ):
-                    shutil.copyfileobj(content, destination)
-            else:
-                archive.writestr(
-                    info,
-                    entry.target.encode("utf-8") if entry.kind == "symlink" else b"",
-                )
+        if not use_parallel:
+            for name, entry in members:
+                info = _zip_info(name, entry, compression_level)
+                if entry.kind == "file":
+                    if compression_level > 0 and isinstance(entry.source, Path):
+                        _write_deflated_entry(
+                            archive,
+                            info,
+                            *_deflate_file(entry.source, compression_level),
+                        )
+                    else:
+                        with (
+                            open_entry(entry) as content,
+                            archive.open(info, "w", force_zip64=True) as destination,
+                        ):
+                            shutil.copyfileobj(content, destination, 1024 * 1024)
+                else:
+                    archive.writestr(
+                        info,
+                        entry.target.encode("utf-8")
+                        if entry.kind == "symlink"
+                        else b"",
+                    )
+            return
+
+        window = max(effective_workers * 2, 8)
+        member_iter = iter(members)
+        pending: deque[Any] = deque()
+
+        def _enqueue(pool):
+            while len(pending) < window:
+                try:
+                    name, entry = next(member_iter)
+                except StopIteration:
+                    break
+                if entry.kind == "file" and isinstance(entry.source, Path):
+                    pending.append(
+                        (
+                            name,
+                            entry,
+                            pool.submit(_deflate_file, entry.source, compression_level),
+                        )
+                    )
+                else:
+                    pending.append((name, entry, None))
+
+        with ThreadPoolExecutor(max_workers=effective_workers) as pool:
+            _enqueue(pool)
+            while pending:
+                name, entry, future = pending.popleft()
+                _enqueue(pool)
+                info = _zip_info(name, entry, compression_level)
+                if future is not None:
+                    _write_deflated_entry(archive, info, *future.result())
+                elif entry.kind == "file":
+                    with (
+                        open_entry(entry) as content,
+                        archive.open(info, "w", force_zip64=True) as destination,
+                    ):
+                        shutil.copyfileobj(content, destination, 1024 * 1024)
+                else:
+                    archive.writestr(
+                        info,
+                        entry.target.encode("utf-8")
+                        if entry.kind == "symlink"
+                        else b"",
+                    )
 
 
 def split_archive(source, output, part_size=64 * 1024**2):

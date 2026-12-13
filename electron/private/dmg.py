@@ -7,6 +7,8 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -81,26 +83,81 @@ def create_dmg(
                 or sum(entry.size for entry in entries.values()) > 16 * 1024**3
             ):
                 raise ValueError("DMG input exceeds limits")
-            for name, entry in sorted(entries.items()):
-                digest.update(
-                    json.dumps(
-                        [name, entry.kind, entry.mode, entry.size, entry.target],
-                        ensure_ascii=False,
-                    ).encode("utf-8")
-                    + b"\n"
-                )
-                destination = bundle / name
+            sorted_entries = sorted(entries.items())
+            created_dirs = set()
+            for name, entry in sorted_entries:
                 if entry.kind == "symlink":
                     continue
-                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination = bundle / name
+                if destination.parent not in created_dirs:
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    created_dirs.add(destination.parent)
                 if entry.kind == "directory":
                     destination.mkdir(exist_ok=True)
-                else:
-                    with open_entry(entry) as content, destination.open("wb") as target:
-                        for block in iter(lambda: content.read(1024**2), b""):
-                            digest.update(block)
-                            target.write(block)
-                destination.chmod(entry.mode)
+                    destination.chmod(entry.mode)
+
+            def _stage_small_path(src, dst, mode):
+                data = src.read_bytes()
+                dst.write_bytes(data)
+                dst.chmod(mode)
+                return data
+
+            workers = min(16, max(1, os.cpu_count() or 4))
+            entry_iter = iter(sorted_entries)
+            pending: deque[Any] = deque()
+
+            def _enqueue(pool):
+                while len(pending) < 8:
+                    try:
+                        name, entry = next(entry_iter)
+                    except StopIteration:
+                        break
+                    if (
+                        entry.kind == "file"
+                        and isinstance(entry.source, Path)
+                        and entry.size <= 4 * 1024 * 1024
+                    ):
+                        pending.append(
+                            (
+                                name,
+                                entry,
+                                pool.submit(
+                                    _stage_small_path,
+                                    entry.source,
+                                    bundle / name,
+                                    entry.mode,
+                                ),
+                            )
+                        )
+                    else:
+                        pending.append((name, entry, None))
+
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                _enqueue(pool)
+                while pending:
+                    name, entry, future = pending.popleft()
+                    _enqueue(pool)
+                    digest.update(
+                        json.dumps(
+                            [name, entry.kind, entry.mode, entry.size, entry.target],
+                            ensure_ascii=False,
+                        ).encode("utf-8")
+                        + b"\n"
+                    )
+                    if entry.kind != "file":
+                        continue
+                    if future is not None:
+                        digest.update(future.result())
+                    else:
+                        destination = bundle / name
+                        with (
+                            open_entry(entry) as content,
+                            destination.open("wb") as target,
+                        ):
+                            for block in iter(lambda: content.read(1024**2), b""):
+                                digest.update(block)
+                                target.write(block)
+                        destination.chmod(entry.mode)
             for name, entry in sorted(entries.items()):
                 if entry.kind == "symlink":
                     destination = bundle / name

@@ -1,6 +1,8 @@
+import io
 import json
 import os
 import struct
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -15,6 +17,8 @@ from electron.private.archive import create_archive
 from electron.private.linux import create_payload
 
 XZ = Path(sys.argv.pop(1)).resolve()
+ZSTD = Path(sys.argv.pop(1)).resolve()
+ZSTD_DEB = Path(sys.argv.pop(1)).resolve()
 
 
 @final
@@ -36,6 +40,36 @@ class LinuxPackageTest(unittest.TestCase):
             )
             + chunk(b"IEND", b"")
         )
+
+    def test_xz_reproducibility_across_cpu_counts(self) -> None:
+        outputs = []
+        for cpus in (1, 2, 8):
+            with patch("electron.private.linux._available_cpus", return_value=cpus):
+                outputs.append(
+                    self.payload(
+                        name=f"payload-xz-{cpus}",
+                        compression="xz",
+                        compression_level=2,
+                        xz=XZ,
+                    ).read_bytes()
+                )
+        self.assertEqual(outputs[0], outputs[1])
+        self.assertEqual(outputs[1], outputs[2])
+
+    def test_zstd_reproducibility_across_cpu_counts(self) -> None:
+        outputs = []
+        for cpus in (1, 2, 8):
+            with patch("electron.private.linux._available_cpus", return_value=cpus):
+                outputs.append(
+                    self.payload(
+                        name=f"payload-zstd-{cpus}",
+                        compression="zstd",
+                        compression_level=6,
+                        zstd=ZSTD,
+                    ).read_bytes()
+                )
+        self.assertEqual(outputs[0], outputs[1])
+        self.assertEqual(outputs[1], outputs[2])
 
     def test_file_type_png_and_svg_icons_use_mime_names_and_keep_source_bytes(
         self,
@@ -200,7 +234,10 @@ class LinuxPackageTest(unittest.TestCase):
         self.icon.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
 
     def payload(self, name: str = "payload", **kwargs: object) -> Path:
-        extension = "xz" if kwargs.get("compression") == "xz" else "gz"
+        compression = kwargs.get("compression", "gzip")
+        extension = {"gzip": "gz", "xz": "xz", "zstd": "zst"}.get(
+            str(compression), "gz"
+        )
         options: dict[str, object] = dict(
             app=self.app,
             package_json=self.package,
@@ -260,10 +297,86 @@ class LinuxPackageTest(unittest.TestCase):
 
             self.assertEqual(contents(gzip_archive), contents(xz_archive))
 
+    def test_zstd_payload_matches_gzip_contents_and_ignores_ambient_compressor_options(
+        self,
+    ) -> None:
+        gzip_payload = self.payload()
+        with patch.dict(
+            os.environ,
+            {"ZSTD_CLEVEL": "invalid", "ZSTD_NBTHREADS": "invalid"},
+        ):
+            first = self.payload(
+                name="zstd", compression="zstd", compression_level=6, zstd=ZSTD
+            )
+            second = self.payload(
+                name="repeat-zstd", compression="zstd", compression_level=6, zstd=ZSTD
+            )
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        self.assertEqual(first.read_bytes()[:4], b"\x28\xb5\x2f\xfd")
+        decompressed = subprocess.run(
+            [str(ZSTD), "-d", "--stdout", "-q", str(first)],
+            capture_output=True,
+            check=True,
+        ).stdout
+        with (
+            tarfile.open(gzip_payload) as gzip_archive,
+            tarfile.open(fileobj=io.BytesIO(decompressed), mode="r:") as zstd_archive,
+        ):
+
+            def contents(
+                archive: tarfile.TarFile,
+            ) -> list[tuple[str, int, bytes, str, bytes | None]]:
+                return [
+                    (
+                        member.name,
+                        member.mode,
+                        member.type,
+                        member.linkname,
+                        cast(Any, archive.extractfile(member)).read()
+                        if member.isfile()
+                        else None,
+                    )
+                    for member in archive
+                ]
+
+            self.assertEqual(contents(gzip_archive), contents(zstd_archive))
+
+    def test_zstd_deb_has_data_tar_zst_and_valid_contents(self) -> None:
+        data = ZSTD_DEB.read_bytes()
+        self.assertTrue(data.startswith(b"!<arch>\n"))
+        members: dict[str, bytes] = {}
+        offset = 8
+        while offset < len(data):
+            header = data[offset : offset + 60]
+            if len(header) < 60:
+                break
+            name = header[:16].decode("ascii").strip().rstrip("/")
+            size = int(header[48:58].decode("ascii").strip())
+            offset += 60
+            members[name] = data[offset : offset + size]
+            offset += size + (size % 2)
+        self.assertIn("debian-binary", members)
+        self.assertIn("control.tar.gz", members)
+        self.assertIn("data.tar.zst", members)
+        self.assertEqual(members["data.tar.zst"][:4], b"\x28\xb5\x2f\xfd")
+        decompressed = subprocess.run(
+            [str(ZSTD), "-d", "--stdout", "-q"],
+            input=members["data.tar.zst"],
+            capture_output=True,
+            check=True,
+        ).stdout
+        with tarfile.open(fileobj=io.BytesIO(decompressed), mode="r:") as archive:
+            names = {member.name.lstrip("./") for member in archive.getmembers()}
+        self.assertIn("opt/org.example.empty/sample", names)
+        self.assertIn("usr/share/applications/org.example.empty.desktop", names)
+
     def test_invalid_compression_fails_before_creating_payload(self) -> None:
         for options in [
             {"compression": "invalid"},
             {"compression": "xz"},
+            {"compression": "zstd"},
+            {"compression": "zstd", "compression_level": 0, "zstd": ZSTD},
+            {"compression": "zstd", "compression_level": 20, "zstd": ZSTD},
             {"compression_level": -1},
             {"compression_level": 10},
         ]:
@@ -466,6 +579,17 @@ class LinuxPackageTest(unittest.TestCase):
             with self.subTest(target=target), self.assertRaises(ValueError):
                 self.payload()
             link.unlink()
+
+    def test_omit_bin_wrapper_and_revision(self) -> None:
+        archive_path = self.payload(name="no_wrapper", bin_wrapper=False, revision="")
+        self.assertEqual(
+            (self.root / "no_wrapper.version").read_text(encoding="utf-8").strip(),
+            "1.2.3~beta.2+build.7",
+        )
+        with tarfile.open(archive_path, "r:gz") as archive:
+            names = set(archive.getnames())
+            self.assertIn("opt/org.example.sample/sample", names)
+            self.assertNotIn("usr/bin/sample", names)
 
 
 if __name__ == "__main__":

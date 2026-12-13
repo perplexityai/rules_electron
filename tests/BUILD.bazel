@@ -654,12 +654,32 @@ py_test(
     ],
 )
 
+electron_deb(
+    name = "zstd_deb",
+    package_name = "zstd-fixture",
+    app = ":empty_tree_import",
+    compression = "zstd",
+    compression_level = 6,
+    depends = [],
+    description = "ZSTD compression fixture",
+    maintainer = "Example <example@example.com>",
+    zstd = "@zstd//:zstd_cli",
+)
+
 py_test(
     name = "linux_package_test",
     size = "small",
     srcs = ["linux_package_test.py"],
-    args = ["$(rootpath @xz//:xz)"],
-    data = ["@xz"],
+    args = [
+        "$(rootpath @xz//:xz)",
+        "$(rootpath @zstd//:zstd_cli)",
+        "$(rootpath :zstd_deb)",
+    ],
+    data = [
+        ":zstd_deb",
+        "@xz",
+        "@zstd//:zstd_cli",
+    ],
     deps = ["//electron/private:linux_packaging"],
 )
 
