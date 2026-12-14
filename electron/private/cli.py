@@ -1,6 +1,5 @@
 import json
 import os
-import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -21,19 +20,19 @@ if __name__ == "__main__":
         ]
     }
     if manifest.get("platform") == "macos":
-        with tempfile.TemporaryDirectory() as directory:
-            unsigned = Path(directory) / "unsigned.app"
-            signed = Path(directory) / "signed.app"
-            assemble(output=unsigned, **manifest)
-            sign_bundle(sys.argv[4], unsigned, signed, **signing)
-            archive_bundle(signed, sys.argv[2], manifest["product_name"] + ".app")
-            if len(sys.argv) > 5:
-                shutil.copytree(
-                    signed,
-                    Path(sys.argv[5]) / (manifest["product_name"] + ".app"),
-                    symlinks=True,
-                )
-            Path(sys.argv[3]).write_text("[]\n")
+        bundle_name = manifest["product_name"] + ".app"
+        if len(sys.argv) > 5:
+            bundle = Path(sys.argv[5]) / bundle_name
+            assemble(output=bundle, **manifest)
+            sign_bundle(sys.argv[4], bundle, bundle, **signing)
+            archive_bundle(bundle, sys.argv[2], bundle_name)
+        else:
+            with tempfile.TemporaryDirectory() as directory:
+                bundle = Path(directory) / bundle_name
+                assemble(output=bundle, **manifest)
+                sign_bundle(sys.argv[4], bundle, bundle, **signing)
+                archive_bundle(bundle, sys.argv[2], bundle_name)
+        Path(sys.argv[3]).write_text("[]\n")
     elif zip_output:
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory) / "app"

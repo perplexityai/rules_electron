@@ -4,6 +4,7 @@ import plistlib
 import shutil
 import stat
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Literal
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
@@ -89,33 +90,37 @@ def sign_bundle(
     entitlements_inherit="",
     hardened_runtime=False,
 ):
+    source = Path(source)
+    output = Path(output)
     arguments = signing_arguments(
         source, entitlements, entitlements_inherit, hardened_runtime
     )
     # Fresh-output signing copies files only; sign our complete copy in place.
-    shutil.copytree(source, output, symlinks=True)
-    config = output.parent / "rcodesign.toml"
-    config.write_text("")
-    subprocess.run(
-        [
-            signer,
-            "sign",
-            "--config-file",
-            str(config),
-            "--timestamp-url",
-            "none",
-            *arguments,
-            str(output),
-            str(output),
-        ],
-        check=True,
-        env={
-            "LC_ALL": "C.UTF-8",
-            "TZ": "UTC",
-            "SOURCE_DATE_EPOCH": "0",
-            "HOME": str(config.parent),
-        },
-    )
+    if source.resolve() != output.resolve():
+        shutil.copytree(source, output, symlinks=True)
+    with tempfile.TemporaryDirectory() as config_dir:
+        config = Path(config_dir) / "rcodesign.toml"
+        config.write_text("")
+        subprocess.run(
+            [
+                signer,
+                "sign",
+                "--config-file",
+                str(config),
+                "--timestamp-url",
+                "none",
+                *arguments,
+                str(output),
+                str(output),
+            ],
+            check=True,
+            env={
+                "LC_ALL": "C.UTF-8",
+                "TZ": "UTC",
+                "SOURCE_DATE_EPOCH": "0",
+                "HOME": config_dir,
+            },
+        )
     # rcodesign 0.29 verify requires CMS; ad hoc signatures have none.
     # Native smoke checks the full bundle with Apple's codesign instead.
     normalize(output)

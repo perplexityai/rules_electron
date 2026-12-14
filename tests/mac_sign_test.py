@@ -37,6 +37,34 @@ class MacSignTest(unittest.TestCase):
             self.assertTrue((output / "Contents/Resources/empty/nested").is_dir())
             self.assertEqual(binary.read_bytes(), b"unsigned")
             self.assertEqual((output / "Contents/MacOS/sample").read_bytes(), b"signed")
+            self.assertFalse((root / "rcodesign.toml").exists())
+
+    def test_in_place_signing_skips_copy_and_leaves_parent_clean(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / "Sample.app"
+            (bundle / "Contents/Resources/empty/nested").mkdir(parents=True)
+            binary = bundle / "Contents/MacOS/sample"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"unsigned")
+
+            def sign(command: list[str], **_kwargs: object) -> None:
+                original, signed = map(Path, command[-2:])
+                self.assertEqual(original, bundle)
+                self.assertEqual(signed, bundle)
+                (signed / "Contents/MacOS/sample").write_bytes(b"signed")
+
+            with (
+                patch("electron.private.mac_sign.subprocess.run", side_effect=sign),
+                patch(
+                    "electron.private.mac_sign.shutil.copytree",
+                    side_effect=AssertionError("unexpected copytree"),
+                ),
+            ):
+                sign_bundle("declared-signer", bundle, bundle)
+            self.assertTrue((bundle / "Contents/Resources/empty/nested").is_dir())
+            self.assertEqual(binary.read_bytes(), b"signed")
+            self.assertFalse((root / "rcodesign.toml").exists())
 
     def test_bundle_zip_preserves_empty_directories(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
