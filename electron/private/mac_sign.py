@@ -1,11 +1,13 @@
 """Ad hoc bundle signing on the execution platform; no release credentials."""
 
+import os
 import plistlib
+import posixpath
 import shutil
 import stat
 import subprocess
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
@@ -149,3 +151,102 @@ def archive_bundle(bundle, output, name):
             else:
                 with path.open("rb") as source, archive.open(info, "w") as destination:
                     shutil.copyfileobj(source, destination)
+
+
+def _validate_archive_path(raw):
+    rel = PurePosixPath(raw)
+    if (
+        not rel.parts
+        or rel.is_absolute()
+        or ".." in rel.parts
+        or "\\" in raw
+        or "\0" in raw
+    ):
+        raise ValueError(f"Invalid archive member path: {raw!r}")
+    return rel
+
+
+def _validate_symlink_target(rel, target):
+    if (
+        not target
+        or "\\" in target
+        or "\0" in target
+        or PurePosixPath(target).is_absolute()
+    ):
+        raise ValueError(
+            f"Bundle symlink escapes output root: {rel.as_posix()!r} -> {target!r}"
+        )
+    parent = "" if rel.parent == PurePosixPath(".") else rel.parent.as_posix()
+    normalized = posixpath.normpath(
+        posixpath.join(parent, target) if parent else target
+    )
+    if normalized == ".." or normalized.startswith("../") or normalized.startswith("/"):
+        raise ValueError(
+            f"Bundle symlink escapes output root: {rel.as_posix()!r} -> {target!r}"
+        )
+
+
+def unpack_bundle(archive_path, output_dir):
+    archive_path = Path(archive_path)
+    output_dir = Path(output_dir)
+    with ZipFile(archive_path, "r") as archive:
+        seen = set()
+        dirs = []
+        files = []
+        symlinks = []
+        symlink_paths = set()
+        for info in archive.infolist():
+            raw = info.filename[:-1] if info.is_dir() else info.filename
+            rel = _validate_archive_path(raw)
+            if rel in seen:
+                raise ValueError(f"Duplicate archive member path: {rel.as_posix()!r}")
+            seen.add(rel)
+            mode = info.external_attr >> 16
+            if info.is_dir():
+                dirs.append(rel)
+            elif stat.S_ISLNK(mode):
+                target = archive.read(info).decode("utf-8")
+                _validate_symlink_target(rel, target)
+                symlinks.append((rel, target))
+                symlink_paths.add(rel)
+            else:
+                files.append((info, rel, mode))
+
+        for rel in seen:
+            for parent in rel.parents:
+                if parent in symlink_paths:
+                    raise ValueError(
+                        f"Archive member beneath symlink: {rel.as_posix()!r}"
+                    )
+
+        output_dir.mkdir(parents=True, exist_ok=True)
+        for rel in dirs:
+            output_dir.joinpath(*rel.parts).mkdir(parents=True, exist_ok=True)
+        for info, rel, mode in files:
+            destination = output_dir.joinpath(*rel.parts)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with (
+                archive.open(info, "r") as source,
+                destination.open("wb") as target_file,
+            ):
+                shutil.copyfileobj(source, target_file, 1024 * 1024)
+            perm = stat.S_IMODE(mode)
+            if perm:
+                destination.chmod(perm)
+
+        created_links = []
+        for rel, target in symlinks:
+            destination = output_dir.joinpath(*rel.parts)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(target, destination)
+            created_links.append(destination)
+
+    output_root = output_dir.resolve()
+    for link in created_links:
+        try:
+            resolved = link.resolve(strict=True)
+        except (OSError, RuntimeError) as error:
+            raise ValueError(f"Invalid bundle symlink: {link}") from error
+        if not resolved.is_relative_to(output_root):
+            raise ValueError(f"Bundle symlink escapes output root: {link}")
+    normalize(output_dir)

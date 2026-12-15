@@ -7,15 +7,17 @@ import lzma
 import os
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import zipfile
 import zlib
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -31,6 +33,7 @@ class Entry:
     size: int = 0
     source: object = None
     target: str = ""
+    archive_path: Path | None = None
 
 
 def relative(name):
@@ -191,7 +194,11 @@ def inventory(source, platform, declared_tree=False):
                     )
                 elif kind in (0, stat.S_IFREG) and not info.is_dir():
                     entries[key] = Entry(
-                        "file", 0o755 if mode & 0o111 else 0o644, info.file_size, info
+                        "file",
+                        0o755 if mode & 0o111 else 0o644,
+                        info.file_size,
+                        info,
+                        archive_path=source,
                     )
                 else:
                     raise ValueError(f"Unsupported archive file type: {name}")
@@ -356,7 +363,138 @@ def compressed_tar(members, open_entry, format, tool, level, output):
         os.replace(compressed, output)
 
 
-def _deflate_file(source, level):
+_CRC32_POLY = 0xEDB88320
+_DEFLATE_BLOCK_SIZE = 8 * 1024 * 1024
+
+
+def _gf2_matrix_times(mat, vec):
+    total = 0
+    idx = 0
+    while vec:
+        if vec & 1:
+            total ^= mat[idx]
+        vec >>= 1
+        idx += 1
+    return total
+
+
+def _gf2_matrix_square(mat):
+    return [_gf2_matrix_times(mat, row) for row in mat]
+
+
+def _crc32_combine(crc1, crc2, len2):
+    if len2 <= 0:
+        return crc1 & 0xFFFFFFFF
+    odd = [_CRC32_POLY] + [1 << i for i in range(31)]
+    even = _gf2_matrix_square(odd)
+    odd = _gf2_matrix_square(even)
+    crc1 &= 0xFFFFFFFF
+    crc2 &= 0xFFFFFFFF
+    while True:
+        even = _gf2_matrix_square(odd)
+        if len2 & 1:
+            crc1 = _gf2_matrix_times(even, crc1)
+        len2 >>= 1
+        if len2 == 0:
+            break
+        odd = _gf2_matrix_square(even)
+        if len2 & 1:
+            crc1 = _gf2_matrix_times(odd, crc1)
+        len2 >>= 1
+        if len2 == 0:
+            break
+    return (crc1 ^ crc2) & 0xFFFFFFFF
+
+
+def _has_pread() -> bool:
+    return callable(getattr(os, "pread", None))
+
+
+def _read_exact_pread(fd, offset, length):
+    chunks = []
+    remaining = length
+    pos = offset
+    while remaining > 0:
+        chunk = os.pread(fd, remaining, pos)
+        if not chunk:
+            raise EOFError("Unexpected EOF while reading archive entry")
+        chunks.append(chunk)
+        remaining -= len(chunk)
+        pos += len(chunk)
+    return chunks[0] if len(chunks) == 1 else b"".join(chunks)
+
+
+def _deflate_block(data, level, final):
+    compressor = zlib.compressobj(level, zlib.DEFLATED, -15)
+    crc = zlib.crc32(data) & 0xFFFFFFFF
+    out = compressor.compress(data)
+    out += compressor.flush(zlib.Z_FINISH if final else zlib.Z_FULL_FLUSH)
+    return len(data), crc, out
+
+
+def _deflate_fd_block(fd, offset, length, level, final):
+    return _deflate_block(_read_exact_pread(fd, offset, length), level, final)
+
+
+class _ZipSourceReader:
+    """Thread-safe reader for ZIP entries (pread for ZIP_STORED, TLS ZipFile otherwise)."""
+
+    def __init__(self, members):
+        self._fds: dict[Path, int] = {}
+        self._tls = threading.local()
+        self._lock = threading.Lock()
+        self._opened_zips: list[ZipFile] = []
+        self._archive_paths = sorted(
+            {
+                entry.archive_path
+                for _, entry in members
+                if entry.kind == "file"
+                and isinstance(entry.source, ZipInfo)
+                and entry.archive_path is not None
+                and entry.source.compress_type == ZIP_STORED
+            }
+        )
+
+    def __enter__(self):
+        if _has_pread():
+            for path in self._archive_paths:
+                self._fds[path] = os.open(path, os.O_RDONLY)
+        return self
+
+    def __exit__(self, *_exc):
+        for fd in self._fds.values():
+            os.close(fd)
+        self._fds.clear()
+        for zf in self._opened_zips:
+            zf.close()
+        self._opened_zips.clear()
+
+    def stored_fd(self, archive_path):
+        return self._fds[archive_path]
+
+    def stored_data_offset(self, archive_path, info):
+        fd = self._fds[archive_path]
+        header = _read_exact_pread(fd, info.header_offset, 30)
+        if header[:4] != b"PK\x03\x04":
+            raise ValueError(f"Invalid local ZIP header: {info.filename}")
+        name_len, extra_len = struct.unpack_from("<HH", header, 26)
+        return info.header_offset + 30 + name_len + extra_len
+
+    def thread_zip(self, archive_path):
+        by_path = getattr(self._tls, "archives", None)
+        if by_path is None:
+            by_path = {}
+            self._tls.archives = by_path
+        zf = by_path.get(archive_path)
+        if zf is None:
+            zf = ZipFile(archive_path, "r")
+            by_path[archive_path] = zf
+            with self._lock:
+                self._opened_zips.append(zf)
+        return zf
+
+
+def _deflate_stream(stream, level):
     compressor = zlib.compressobj(level, zlib.DEFLATED, -15)
     spooled = tempfile.SpooledTemporaryFile(  # noqa: SIM115
         max_size=32 * 1024 * 1024
@@ -365,18 +503,188 @@ def _deflate_file(source, level):
     file_size = 0
     compress_size = 0
     try:
-        with source.open("rb") as content:
-            while block := content.read(1024 * 1024):
-                file_size += len(block)
-                crc = zlib.crc32(block, crc)
-                chunk = compressor.compress(block)
-                if chunk:
-                    spooled.write(chunk)
-                    compress_size += len(chunk)
+        while block := stream.read(1024 * 1024):
+            file_size += len(block)
+            crc = zlib.crc32(block, crc)
+            chunk = compressor.compress(block)
+            if chunk:
+                spooled.write(chunk)
+                compress_size += len(chunk)
         tail = compressor.flush()
         if tail:
             spooled.write(tail)
             compress_size += len(tail)
+        spooled.seek(0)
+        return file_size, crc & 0xFFFFFFFF, compress_size, spooled
+    except Exception:
+        spooled.close()
+        raise
+
+
+def _deflate_stored_fd(fd, data_offset, size, level):
+    compressor = zlib.compressobj(level, zlib.DEFLATED, -15)
+    spooled = tempfile.SpooledTemporaryFile(  # noqa: SIM115
+        max_size=32 * 1024 * 1024
+    )
+    crc = 0
+    compress_size = 0
+    pos = 0
+    try:
+        while pos < size:
+            block = _read_exact_pread(
+                fd, data_offset + pos, min(1024 * 1024, size - pos)
+            )
+            pos += len(block)
+            crc = zlib.crc32(block, crc)
+            chunk = compressor.compress(block)
+            if chunk:
+                spooled.write(chunk)
+                compress_size += len(chunk)
+        tail = compressor.flush()
+        if tail:
+            spooled.write(tail)
+            compress_size += len(tail)
+        spooled.seek(0)
+        return size, crc & 0xFFFFFFFF, compress_size, spooled
+    except Exception:
+        spooled.close()
+        raise
+
+
+def _is_parallel_source(entry):
+    if entry.kind != "file":
+        return False
+    if isinstance(entry.source, Path):
+        return True
+    return isinstance(entry.source, ZipInfo) and entry.archive_path is not None
+
+
+def _deflate_small_entry(entry, reader, level):
+    if isinstance(entry.source, Path):
+        with entry.source.open("rb") as content:
+            return _deflate_stream(content, level)
+    assert isinstance(entry.source, ZipInfo) and entry.archive_path is not None
+    if entry.source.compress_type == ZIP_STORED and _has_pread():
+        fd = reader.stored_fd(entry.archive_path)
+        data_offset = reader.stored_data_offset(entry.archive_path, entry.source)
+        return _deflate_stored_fd(fd, data_offset, entry.size, level)
+    with reader.thread_zip(entry.archive_path).open(entry.source) as content:
+        return _deflate_stream(content, level)
+
+
+def _iter_fd_block_tasks(fd, base_offset, total, level, block_size):
+    last_start = (total - 1) // block_size * block_size
+    for start in range(0, total, block_size):
+        length = min(block_size, total - start)
+        yield (
+            _deflate_fd_block,
+            (fd, base_offset + start, length, level, start == last_start),
+        )
+
+
+def _iter_stream_block_tasks(stream, total, level, block_size):
+    remaining = total
+    while remaining > 0:
+        want = min(block_size, remaining)
+        buf = bytearray()
+        while len(buf) < want:
+            piece = stream.read(want - len(buf))
+            if not piece:
+                raise EOFError("Unexpected EOF while reading archive entry")
+            buf.extend(piece)
+        remaining -= want
+        yield (_deflate_block, (bytes(buf), level, remaining == 0))
+
+
+def _run_block_tasks(tasks, pool, window):
+    if pool is None:
+        for fn, args in tasks:
+            yield fn(*args)
+        return
+    pending: deque[Any] = deque()
+    task_iter = iter(tasks)
+
+    def _enqueue():
+        while len(pending) < window:
+            try:
+                fn, args = next(task_iter)
+            except StopIteration:
+                break
+            pending.append(pool.submit(fn, *args))
+
+    try:
+        _enqueue()
+        while pending:
+            fut = pending.popleft()
+            _enqueue()
+            yield fut.result()
+    finally:
+        for fut in pending:
+            fut.cancel()
+        for fut in pending:
+            try:
+                fut.result()
+            except Exception:
+                pass
+
+
+def _deflate_large_entry(
+    entry,
+    open_entry,
+    reader,
+    level,
+    pool=None,
+    window=1,
+    block_size=_DEFLATE_BLOCK_SIZE,
+):
+    """Deflate a file > block_size in deterministic fixed-size RFC 1951 blocks."""
+    spooled = tempfile.SpooledTemporaryFile(  # noqa: SIM115
+        max_size=32 * 1024 * 1024
+    )
+    crc = 0
+    file_size = 0
+    compress_size = 0
+    try:
+        with ExitStack() as stack:
+            if _has_pread() and isinstance(entry.source, Path):
+                owned_fd = os.open(entry.source, os.O_RDONLY)
+                stack.callback(os.close, owned_fd)
+                fd: int | None = owned_fd
+                base_offset = 0
+            elif (
+                _has_pread()
+                and isinstance(entry.source, ZipInfo)
+                and entry.archive_path is not None
+                and entry.source.compress_type == ZIP_STORED
+            ):
+                fd = reader.stored_fd(entry.archive_path)
+                base_offset = reader.stored_data_offset(
+                    entry.archive_path, entry.source
+                )
+            else:
+                fd = None
+                base_offset = 0
+
+            if fd is not None:
+                tasks = _iter_fd_block_tasks(
+                    fd, base_offset, entry.size, level, block_size
+                )
+            else:
+                stream = stack.enter_context(open_entry(entry))
+                tasks = _iter_stream_block_tasks(stream, entry.size, level, block_size)
+
+            for block_len, block_crc, compressed in _run_block_tasks(
+                tasks, pool, window
+            ):
+                crc = (
+                    _crc32_combine(crc, block_crc, block_len)
+                    if file_size
+                    else block_crc
+                )
+                file_size += block_len
+                spooled.write(compressed)
+                compress_size += len(compressed)
+
         spooled.seek(0)
         return file_size, crc & 0xFFFFFFFF, compress_size, spooled
     except Exception:
@@ -430,26 +738,34 @@ def write_zip(members, open_entry, output, compression_level, workers=None):
     effective_workers = (
         max(1, workers) if workers is not None else min(16, max(1, os.cpu_count() or 4))
     )
+    parallel_files = sum(1 for _, entry in members if _is_parallel_source(entry))
+    has_large_file = any(
+        entry.kind == "file" and entry.size > _DEFLATE_BLOCK_SIZE
+        for _, entry in members
+    )
     use_parallel = (
         compression_level > 0
         and effective_workers > 1
-        and sum(
-            1
-            for _, entry in members
-            if entry.kind == "file" and isinstance(entry.source, Path)
-        )
-        > 1
+        and (parallel_files > 1 or has_large_file)
     )
-    with ZipFile(output, "w") as archive:
+    with _ZipSourceReader(members) as reader, ZipFile(output, "w") as archive:
         if not use_parallel:
             for name, entry in members:
                 info = _zip_info(name, entry, compression_level)
                 if entry.kind == "file":
-                    if compression_level > 0 and isinstance(entry.source, Path):
+                    if compression_level > 0 and entry.size > _DEFLATE_BLOCK_SIZE:
                         _write_deflated_entry(
                             archive,
                             info,
-                            *_deflate_file(entry.source, compression_level),
+                            *_deflate_large_entry(
+                                entry, open_entry, reader, compression_level
+                            ),
+                        )
+                    elif compression_level > 0 and _is_parallel_source(entry):
+                        _write_deflated_entry(
+                            archive,
+                            info,
+                            *_deflate_small_entry(entry, reader, compression_level),
                         )
                     else:
                         with (
@@ -476,12 +792,17 @@ def write_zip(members, open_entry, output, compression_level, workers=None):
                     name, entry = next(member_iter)
                 except StopIteration:
                     break
-                if entry.kind == "file" and isinstance(entry.source, Path):
+                if entry.kind == "file" and entry.size > _DEFLATE_BLOCK_SIZE:
+                    pending.append((name, entry, "large"))
+                    break
+                if _is_parallel_source(entry):
                     pending.append(
                         (
                             name,
                             entry,
-                            pool.submit(_deflate_file, entry.source, compression_level),
+                            pool.submit(
+                                _deflate_small_entry, entry, reader, compression_level
+                            ),
                         )
                     )
                 else:
@@ -490,18 +811,34 @@ def write_zip(members, open_entry, output, compression_level, workers=None):
         with ThreadPoolExecutor(max_workers=effective_workers) as pool:
             _enqueue(pool)
             while pending:
-                name, entry, future = pending.popleft()
-                _enqueue(pool)
+                name, entry, work = pending.popleft()
                 info = _zip_info(name, entry, compression_level)
-                if future is not None:
-                    _write_deflated_entry(archive, info, *future.result())
+                if work == "large":
+                    _write_deflated_entry(
+                        archive,
+                        info,
+                        *_deflate_large_entry(
+                            entry,
+                            open_entry,
+                            reader,
+                            compression_level,
+                            pool=pool,
+                            window=window,
+                        ),
+                    )
+                    _enqueue(pool)
+                elif work is not None:
+                    _enqueue(pool)
+                    _write_deflated_entry(archive, info, *work.result())
                 elif entry.kind == "file":
+                    _enqueue(pool)
                     with (
                         open_entry(entry) as content,
                         archive.open(info, "w", force_zip64=True) as destination,
                     ):
                         shutil.copyfileobj(content, destination, 1024 * 1024)
                 else:
+                    _enqueue(pool)
                     archive.writestr(
                         info,
                         entry.target.encode("utf-8")

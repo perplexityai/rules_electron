@@ -1,15 +1,22 @@
 """Signing scopes follow declared entitlement policy and real bundle paths."""
 
+import os
 import plistlib
 import shutil
+import stat
 import struct
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
-from electron.private.mac_sign import archive_bundle, sign_bundle, signing_arguments
+from electron.private.mac_sign import (
+    archive_bundle,
+    sign_bundle,
+    signing_arguments,
+    unpack_bundle,
+)
 
 
 class MacSignTest(unittest.TestCase):
@@ -146,6 +153,112 @@ class MacSignTest(unittest.TestCase):
                 )
             self.assertFalse(output.exists())
             self.assertFalse((root / "rcodesign.toml").exists())
+
+    def test_unpack_bundle_preserves_symlinks_and_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / "Sample.app"
+            version_a = bundle / "Contents/Frameworks/Sample.framework/Versions/A"
+            (version_a / "Resources").mkdir(parents=True)
+            framework_bin = version_a / "Sample"
+            framework_bin.write_bytes(b"framework-binary")
+            framework_bin.chmod(0o755)
+            resource = version_a / "Resources/info.txt"
+            resource.write_bytes(b"data")
+            resource.chmod(0o644)
+            versions_dir = version_a.parent
+            (versions_dir / "Current").symlink_to("A")
+            fw_dir = versions_dir.parent
+            (fw_dir / "Sample").symlink_to("Versions/Current/Sample")
+            (fw_dir / "Resources").symlink_to("Versions/Current/Resources")
+
+            archive = root / "app.zip"
+            archive_bundle(bundle, archive, "Sample.app")
+
+            unpacked = root / "unpacked"
+            unpack_bundle(archive, unpacked)
+
+            unpacked_fw = unpacked / "Sample.app/Contents/Frameworks/Sample.framework"
+            current = unpacked_fw / "Versions/Current"
+            self.assertTrue(current.is_symlink())
+            self.assertEqual(os.readlink(current), "A")
+            top_bin = unpacked_fw / "Sample"
+            self.assertTrue(top_bin.is_symlink())
+            self.assertEqual(os.readlink(top_bin), "Versions/Current/Sample")
+            self.assertEqual(top_bin.read_bytes(), b"framework-binary")
+            real_bin = unpacked_fw / "Versions/A/Sample"
+            self.assertEqual(stat.S_IMODE(real_bin.stat().st_mode), 0o755)
+            real_res = unpacked_fw / "Versions/A/Resources/info.txt"
+            self.assertEqual(stat.S_IMODE(real_res.stat().st_mode), 0o644)
+
+    def test_unpack_bundle_rejects_escaping_symlink_and_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            outside = root / "outside.txt"
+            outside.write_bytes(b"secret")
+
+            escape_zip = root / "escape_link.zip"
+            with ZipFile(escape_zip, "w") as archive:
+                info = ZipInfo("Sample.app/Contents/escape")
+                info.create_system = 3
+                info.external_attr = (stat.S_IFLNK | 0o777) << 16
+                archive.writestr(info, str(outside).encode("utf-8"))
+            with self.assertRaisesRegex(ValueError, "escapes output root"):
+                unpack_bundle(escape_zip, root / "out_link")
+
+            traversal_zip = root / "traversal.zip"
+            with ZipFile(traversal_zip, "w") as archive:
+                archive.writestr("../escape.txt", b"bad")
+            with self.assertRaisesRegex(ValueError, "Invalid archive member path"):
+                unpack_bundle(traversal_zip, root / "out_path")
+
+    def test_unpack_bundle_rejects_symlink_write_escape_and_duplicates_before_writing(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            outside_dir = root / "outside_dir"
+            outside_dir.mkdir()
+            victim = outside_dir / "victim.txt"
+            victim.write_bytes(b"original")
+
+            # Crafted ZIP with an escaping symlink followed by a write through it
+            # must fail in the pre-pass before touching victim or output_dir.
+            crafted_zip = root / "crafted_escape.zip"
+            with ZipFile(crafted_zip, "w") as archive:
+                link_info = ZipInfo("Sample.app/Contents/link")
+                link_info.create_system = 3
+                link_info.external_attr = (stat.S_IFLNK | 0o777) << 16
+                archive.writestr(link_info, b"../../../outside_dir")
+                archive.writestr("Sample.app/Contents/link/victim.txt", b"pwned")
+            out_dir = root / "out_crafted"
+            with self.assertRaisesRegex(ValueError, "escapes output root"):
+                unpack_bundle(crafted_zip, out_dir)
+            self.assertEqual(victim.read_bytes(), b"original")
+            self.assertFalse(out_dir.exists())
+
+            # Entry beneath an internal (non-escaping) symlink must also be rejected.
+            beneath_zip = root / "beneath_link.zip"
+            with ZipFile(beneath_zip, "w") as archive:
+                link_info = ZipInfo("Sample.app/Contents/Current")
+                link_info.create_system = 3
+                link_info.external_attr = (stat.S_IFLNK | 0o777) << 16
+                archive.writestr(link_info, b"A")
+                archive.writestr("Sample.app/Contents/Current/file.txt", b"data")
+            out_beneath = root / "out_beneath"
+            with self.assertRaisesRegex(ValueError, "beneath symlink"):
+                unpack_bundle(beneath_zip, out_beneath)
+            self.assertFalse(out_beneath.exists())
+
+            # Duplicate normalized paths must be rejected before writing.
+            dup_zip = root / "dup.zip"
+            with ZipFile(dup_zip, "w") as archive:
+                archive.writestr("Sample.app/Contents/Info.plist", b"first")
+                archive.writestr("Sample.app/Contents/./Info.plist", b"second")
+            out_dup = root / "out_dup"
+            with self.assertRaisesRegex(ValueError, "Duplicate archive member path"):
+                unpack_bundle(dup_zip, out_dup)
+            self.assertFalse(out_dup.exists())
 
 
 if __name__ == "__main__":

@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, cast, final
-from zipfile import ZIP_STORED, ZipFile, ZipInfo
+from unittest import mock
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from electron.private.archive import create_archive, inventory, write_zip
 
@@ -52,6 +53,162 @@ class ArchiveTest(unittest.TestCase):
             write_zip(members, open_entry, serial, 6, workers=1)
             write_zip(members, open_entry, parallel, 6, workers=4)
             self.assertEqual(serial.read_bytes(), parallel.read_bytes())
+
+    def test_zipinfo_parallel_compression_reproducibility(self) -> None:
+        entries = [
+            (
+                f"Old.app/Contents/Resources/file_{i}.bin",
+                stat.S_IFREG | (0o755 if i % 2 == 0 else 0o644),
+                bytes((i * 31 + j) % 251 for j in range(4096)),
+            )
+            for i in range(6)
+        ] + [
+            (
+                "Old.app/Contents/Resources/link",
+                stat.S_IFLNK | 0o777,
+                b"file_0.bin",
+            )
+        ]
+        for compress_type, label in (
+            (ZIP_STORED, "stored"),
+            (ZIP_DEFLATED, "deflated"),
+        ):
+            with self.subTest(compress_type=label):
+                src = self.root / f"mac_{label}.zip"
+                with ZipFile(src, "w", compression=compress_type) as zf:
+                    for path, mode, content in entries:
+                        info = ZipInfo(path)
+                        info.create_system = 3
+                        info.external_attr = mode << 16
+                        info.compress_type = compress_type
+                        zf.writestr(info, content)
+                with inventory(src, "macos") as (inv, open_entry):
+                    members = sorted(
+                        ("Sample.app/" + name, entry) for name, entry in inv.items()
+                    )
+                    serial = self.root / f"mac_{label}_serial.zip"
+                    parallel = self.root / f"mac_{label}_parallel.zip"
+                    write_zip(members, open_entry, serial, 5, workers=1)
+                    write_zip(members, open_entry, parallel, 5, workers=4)
+                    self.assertEqual(serial.read_bytes(), parallel.read_bytes())
+                    with ZipFile(parallel) as out:
+                        self.assertIsNone(out.testzip())
+                        for path, mode, content in entries:
+                            name = path.replace("Old.app/", "Sample.app/", 1)
+                            self.assertEqual(out.read(name), content)
+                            self.assertEqual(
+                                out.getinfo(name).external_attr >> 16, mode
+                            )
+
+    def test_large_file_block_parallel_deflate_reproducibility(self) -> None:
+        # 17 MiB + 123 bytes spans 3 x 8 MiB DEFLATE blocks with a partial tail.
+        chunk = bytes(range(256)) * 4096  # 1 MiB
+        payload = (
+            b"".join(
+                bytes((b + i) & 0xFF for b in chunk[:1024]) * 1024 for i in range(17)
+            )
+            + b"tail-bytes-" * 11
+            + b"XY"
+        )
+        self.assertEqual(len(payload), 17 * 1024 * 1024 + 123)
+
+        # 1) Path source
+        large_dir = self.root / "large_app"
+        large_dir.mkdir()
+        (large_dir / "framework.bin").write_bytes(payload)
+        (large_dir / "small.txt").write_bytes(b"small-file")
+        with inventory(large_dir, "linux") as (inv, open_entry):
+            members = sorted(("app/" + name, entry) for name, entry in inv.items())
+            serial = self.root / "large_path_serial.zip"
+            parallel = self.root / "large_path_parallel.zip"
+            write_zip(members, open_entry, serial, 5, workers=1)
+            write_zip(members, open_entry, parallel, 5, workers=4)
+            self.assertEqual(serial.read_bytes(), parallel.read_bytes())
+            with ZipFile(parallel) as out:
+                self.assertIsNone(out.testzip())
+                self.assertEqual(out.read("app/framework.bin"), payload)
+                self.assertEqual(out.read("app/small.txt"), b"small-file")
+
+        # 2) ZIP_STORED and ZIP_DEFLATED ZipInfo sources
+        for compress_type, label in (
+            (ZIP_STORED, "stored"),
+            (ZIP_DEFLATED, "deflated"),
+        ):
+            with self.subTest(compress_type=label):
+                src = self.root / f"large_{label}.zip"
+                with ZipFile(src, "w", compression=compress_type) as zf:
+                    info = ZipInfo("Old.app/Contents/MacOS/Framework")
+                    info.create_system = 3
+                    info.external_attr = (stat.S_IFREG | 0o755) << 16
+                    info.compress_type = compress_type
+                    zf.writestr(info, payload)
+                with inventory(src, "macos") as (inv, open_entry):
+                    members = sorted(
+                        ("Sample.app/" + name, entry) for name, entry in inv.items()
+                    )
+                    serial = self.root / f"large_{label}_serial.zip"
+                    parallel = self.root / f"large_{label}_parallel.zip"
+                    write_zip(members, open_entry, serial, 5, workers=1)
+                    write_zip(members, open_entry, parallel, 5, workers=4)
+                    self.assertEqual(serial.read_bytes(), parallel.read_bytes())
+                    with ZipFile(parallel) as out:
+                        self.assertIsNone(out.testzip())
+                        self.assertEqual(
+                            out.read("Sample.app/Contents/MacOS/Framework"), payload
+                        )
+
+    def test_large_file_stream_fallback_without_pread(self) -> None:
+        # 9 MiB + 37 bytes exceeds the 8 MiB block threshold, exercising both
+        # large-file and small-file fallbacks when os.pread is absent (Windows).
+        chunk = bytes(range(256)) * 4096  # 1 MiB
+        payload = (
+            b"".join(
+                bytes((b + i) & 0xFF for b in chunk[:1024]) * 1024 for i in range(9)
+            )
+            + b"windows-fallback-tail-0123456789abcde"
+        )
+        self.assertEqual(len(payload), 9 * 1024 * 1024 + 37)
+
+        large_dir = self.root / "win_large_app"
+        large_dir.mkdir()
+        (large_dir / "electron.exe").write_bytes(payload)
+        (large_dir / "small.txt").write_bytes(b"small-win-file")
+        with inventory(large_dir, "windows") as (inv, open_entry):
+            members = sorted(("app/" + name, entry) for name, entry in inv.items())
+            with_pread = self.root / "win_path_pread.zip"
+            write_zip(members, open_entry, with_pread, 5, workers=4)
+            with mock.patch.object(os, "pread", None):
+                fallback_serial = self.root / "win_path_fallback_serial.zip"
+                fallback_parallel = self.root / "win_path_fallback_parallel.zip"
+                write_zip(members, open_entry, fallback_serial, 5, workers=1)
+                write_zip(members, open_entry, fallback_parallel, 5, workers=4)
+            self.assertEqual(with_pread.read_bytes(), fallback_serial.read_bytes())
+            self.assertEqual(with_pread.read_bytes(), fallback_parallel.read_bytes())
+
+        src = self.root / "win_stored.zip"
+        with ZipFile(src, "w", compression=ZIP_STORED) as zf:
+            for name, content in (
+                ("Old.app/Contents/MacOS/Framework", payload),
+                ("Old.app/Contents/Resources/small.txt", b"small-stored"),
+            ):
+                info = ZipInfo(name)
+                info.create_system = 3
+                info.external_attr = (stat.S_IFREG | 0o755) << 16
+                info.compress_type = ZIP_STORED
+                zf.writestr(info, content)
+        with inventory(src, "macos") as (inv, open_entry):
+            members = sorted(
+                ("Sample.app/" + name, entry) for name, entry in inv.items()
+            )
+            with_pread = self.root / "win_stored_pread.zip"
+            write_zip(members, open_entry, with_pread, 5, workers=4)
+            with mock.patch.object(os, "pread", None):
+                fallback_serial = self.root / "win_stored_fallback_serial.zip"
+                fallback_parallel = self.root / "win_stored_fallback_parallel.zip"
+                write_zip(members, open_entry, fallback_serial, 5, workers=1)
+                write_zip(members, open_entry, fallback_parallel, 5, workers=4)
+            self.assertEqual(with_pread.read_bytes(), fallback_serial.read_bytes())
+            self.assertEqual(with_pread.read_bytes(), fallback_parallel.read_bytes())
 
     def test_tree_modes_bytes_links_and_reproducibility(self) -> None:
         for format in ("zip", "tar", "tar.gz", "tar.xz", "tar.bz2"):
