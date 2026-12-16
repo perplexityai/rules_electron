@@ -491,7 +491,9 @@ def _create_payload(
         with tarfile.open(
             fileobj=compressed,
             mode="w|",
-            format=tarfile.PAX_FORMAT,
+            # dpkg's own unpacker rejects PAX extended headers, which Python
+            # writes for paths over 100 bytes; dpkg-deb writes GNU long names.
+            format=tarfile.GNU_FORMAT,
             bufsize=1024 * 1024,
         ) as archive:
             for name in sorted(directories | set(entries) | set(generated)):

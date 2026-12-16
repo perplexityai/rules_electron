@@ -45,6 +45,7 @@ The installed `resources/package-type` marker selects `DebUpdater` when the app 
 
 The container is produced by pinned `rules_pkg`; payload generation uses the pinned execution Python toolchain.
 File order, ownership, modes and timestamps are fixed.
+The payload tar uses GNU long-name entries, not PAX headers, which dpkg's unpacker rejects.
 Gzip headers omit source paths and clocks.
 Relative internal app symlinks are preserved; absolute, dangling or escaping links fail.
 Packaging never executes the target binary, invokes `dpkg`, or probes the execution host.

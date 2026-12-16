@@ -1,3 +1,4 @@
+import gzip
 import io
 import json
 import os
@@ -552,6 +553,34 @@ class LinuxPackageTest(unittest.TestCase):
             )
             for member in archive:
                 self.assertEqual((member.uid, member.gid, member.mtime), (0, 0, 0))
+
+    def test_long_and_non_ascii_names_use_gnu_headers_dpkg_accepts(self) -> None:
+        # dpkg's own unpacker rejects PAX 'x'/'g' headers; tarfile reads them.
+        deep = "node_modules/" + "nested-package-name/" * 6 + "index.js"
+        (self.app / deep).parent.mkdir(parents=True)
+        (self.app / deep).write_bytes(b"deep")
+        (self.app / "资源.txt").write_bytes(b"wide")
+        (self.app / "deep-link").symlink_to(deep)
+        prefix = "opt/org.example.sample/"
+        self.assertGreater(len((prefix + deep).encode()), 100)
+
+        output = self.payload()
+        data = gzip.decompress(output.read_bytes())
+        typeflags = set()
+        offset = 0
+        while data[offset : offset + 512].strip(b"\0"):
+            header = data[offset : offset + 512]
+            typeflags.add(header[156:157])
+            size = int(header[124:136].strip(b"\0 ") or b"0", 8)
+            offset += 512 + (size + 511) // 512 * 512
+        self.assertFalse(typeflags & {b"x", b"g"}, typeflags)
+        self.assertLessEqual({b"L", b"K"}, typeflags)
+
+        with tarfile.open(output) as archive:
+            self.assertLessEqual(
+                {prefix + deep, prefix + "资源.txt"}, set(archive.getnames())
+            )
+            self.assertEqual(archive.getmember(prefix + "deep-link").linkname, deep)
 
     def test_invalid_metadata_and_conflicting_package_type_fail(self) -> None:
         for kwargs in [
