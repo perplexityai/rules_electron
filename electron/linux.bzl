@@ -169,6 +169,7 @@ def electron_deb(name, app, package_name, maintainer, description, depends, revi
         payload_files = payload_files,
         desktop_id = desktop_id,
         startup_wm_class = startup_wm_class,
+        tags = kwargs.get("tags"),
         target_compatible_with = compatible,
     )
     pkg_deb(
@@ -289,6 +290,7 @@ def electron_rpm(name, app, package_name, summary, description, license, require
         file_associations = file_associations,
         categories = categories,
         setuid_sandbox = setuid_sandbox,
+        tags = kwargs.get("tags"),
         target_compatible_with = compatible,
     )
     _rpm(
