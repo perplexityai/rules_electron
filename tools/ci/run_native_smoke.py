@@ -358,27 +358,24 @@ if __name__ == "__main__":
                 smoke_tar_release(release, extracted)
                 print("TAR_RELEASE_SMOKE_OK", flush=True)
                 packages = directory / variant / "packages"
-                for format, decoder in [
-                    (
-                        "lzip",
-                        [
-                            str(packages / "lzip"),
-                            "-dc",
-                            str(packages / "release_lzip.tar.lz"),
-                        ],
-                    ),
-                ]:
-                    with tempfile.TemporaryDirectory(
-                        prefix=format + "-", dir=directory
-                    ) as temporary:
-                        staged = Path(temporary)
-                        tar = staged / "release.tar"
-                        with tar.open("wb") as destination:
-                            subprocess.run(
-                                decoder, stdout=destination, check=True, timeout=180
-                            )
-                        smoke_tar_release(tar, staged / "extracted")
-                    print(format.upper() + "_RELEASE_SMOKE_OK", flush=True)
+                with tempfile.TemporaryDirectory(
+                    prefix="lzip-", dir=directory
+                ) as temporary:
+                    staged = Path(temporary)
+                    tar = staged / "release.tar"
+                    with tar.open("wb") as destination:
+                        subprocess.run(
+                            [
+                                str(packages / "lzip"),
+                                "-dc",
+                                str(packages / "release_lzip.tar.lz"),
+                            ],
+                            stdout=destination,
+                            check=True,
+                            timeout=180,
+                        )
+                    smoke_tar_release(tar, staged / "extracted")
+                print("LZIP_RELEASE_SMOKE_OK", flush=True)
                 subprocess.run(
                     [
                         sys.executable,

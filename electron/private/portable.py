@@ -113,8 +113,7 @@ def portable_script(
     executable_name,
     output,
     architecture="x64",
-    compression="7z",
-    payload_archive="",
+    compression="lzma",
     directory_manifest="",
     installer_icon="",
     app_filename="",
@@ -128,7 +127,7 @@ def portable_script(
 
     if architecture not in ("x64", "arm64"):
         raise ValueError("Unsupported Windows payload architecture")
-    if compression not in ("7z", "zlib", "bzip2", "lzma", "off"):
+    if compression not in ("zlib", "bzip2", "lzma", "off"):
         raise ValueError("Unsupported NSIS compressor")
     if not _RE_1.fullmatch(app_id):
         raise ValueError("Portable app_id must be an ASCII application identifier")
@@ -144,8 +143,6 @@ def portable_script(
     _filename(app_filename)
     if installer_icon:
         validate_ico(installer_icon)
-    if compression == "7z" and not payload_archive:
-        raise ValueError("Portable 7z compression requires a declared payload archive")
     files, directories, _ = payload_inventory(app, executable, directory_manifest)
     version = _version(
         json.loads(Path(package_json).read_text(encoding="utf-8"))["version"]
@@ -164,7 +161,7 @@ def portable_script(
         "SetDateSave off",
         *(
             ["SetCompress off"]
-            if compression in ("7z", "off")
+            if compression == "off"
             else ["SetCompressor /SOLID " + compression]
         ),
         *(["SetCompressorDictSize 8"] if compression == "lzma" else []),
@@ -211,15 +208,6 @@ def portable_script(
         'CreateDirectory "$INSTDIR"',
         "IfErrors portable_failed",
     ]
-    if compression == "7z":
-        lines += [
-            'SetOutPath "$PLUGINSDIR"',
-            'File "/oname=payload.7z" '
-            + q(source_path(payload_archive, "payload_archive")),
-            "IfErrors portable_failed",
-            'SetOutPath "$INSTDIR"',
-            'Nsis7z::Extract "$PLUGINSDIR\\payload.7z"',
-        ]
     for name in sorted(directories):
         lines += [
             'CreateDirectory "$INSTDIR\\'
@@ -228,24 +216,12 @@ def portable_script(
             "IfErrors portable_failed",
         ]
     for name, path in files:
-        if compression == "7z":
-            target = '"$INSTDIR\\' + name.replace("/", "\\").replace("$", "$$") + '"'
-            lines += [
-                "ClearErrors",
-                "FileOpen $0 " + target + " r",
-                "IfErrors portable_failed",
-                "FileSeek $0 0 END $1",
-                "FileClose $0",
-                "IntCmp $1 " + str(path.stat().st_size) + " +2",
-                "Goto portable_failed",
-            ]
-        else:
-            parent = str(Path(name).parent).replace("/", "\\").replace("$", "$$")
-            lines += [
-                'SetOutPath "$INSTDIR' + ("\\" + parent if parent != "." else "") + '"',
-                "File " + q("/oname=" + Path(name).name) + " " + q(source_path(path)),
-                "IfErrors portable_failed",
-            ]
+        parent = str(Path(name).parent).replace("/", "\\").replace("$", "$$")
+        lines += [
+            'SetOutPath "$INSTDIR' + ("\\" + parent if parent != "." else "") + '"',
+            "File " + q("/oname=" + Path(name).name) + " " + q(source_path(path)),
+            "IfErrors portable_failed",
+        ]
     lines += ["StrCpy $4 " + q(app_filename)]
     for variable, value in [
         ("PORTABLE_EXECUTABLE_DIR", '"$EXEDIR"'),

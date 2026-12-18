@@ -147,13 +147,10 @@ class NsisTest(unittest.TestCase):
     ) -> None:
         manifest = self.root / "directories.json"
         manifest.write_text(json.dumps(["cache/empty", ".hidden"]))
-        for compression in ("zlib", "7z"):
+        for compression in ("zlib", "lzma"):
             script = self.render(
                 directory_manifest=str(manifest),
                 compression=compression,
-                payload_archive=str(self.root / "payload.7z")
-                if compression == "7z"
-                else "",
             )
             for name in ("cache\\empty", ".hidden"):
                 self.assertIn('CreateDirectory "$INSTDIR\\' + name + '"', script)

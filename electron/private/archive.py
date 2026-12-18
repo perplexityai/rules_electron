@@ -208,82 +208,6 @@ def inventory(source, platform, declared_tree=False):
             yield entries, lambda entry: archive.open(entry.source)
 
 
-SEVENZIP_THREADS = "8"
-
-
-def sevenzip_archive(members, open_entry, tool, level, output):
-    if not tool:
-        raise ValueError("7z archives require a declared execution tool")
-    tool, output = str(Path(tool).resolve()), str(Path(output).resolve())
-    with tempfile.TemporaryDirectory(prefix="electron-7z-") as temporary:
-        root = Path(temporary)
-        copy_jobs = []
-        created_dirs = set()
-        for name, entry in members:
-            destination = root / name
-            if entry.kind == "symlink":
-                continue
-            if destination.parent not in created_dirs:
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                created_dirs.add(destination.parent)
-            if entry.kind == "directory":
-                destination.mkdir(exist_ok=True)
-                destination.chmod(entry.mode)
-            elif isinstance(entry.source, Path):
-                copy_jobs.append((entry.source, destination, entry.mode))
-            else:
-                with open_entry(entry) as source, destination.open("wb") as target:
-                    shutil.copyfileobj(source, target, 1024**2)
-                destination.chmod(entry.mode)
-
-        def _stage_file(job):
-            src, dst, mode = job
-            shutil.copyfile(src, dst)
-            dst.chmod(mode)
-
-        workers = min(32, max(1, (os.cpu_count() or 4) * 2))
-        if len(copy_jobs) > 1 and workers > 1:
-            with ThreadPoolExecutor(max_workers=min(workers, len(copy_jobs))) as pool:
-                list(pool.map(_stage_file, copy_jobs))
-        else:
-            for job in copy_jobs:
-                _stage_file(job)
-        for name, entry in members:
-            if entry.kind == "symlink":
-                (root / name).symlink_to(entry.target)
-        for name, entry in reversed(members):
-            os.utime(root / name, (315532800, 315532800), follow_symlinks=False)
-        Path(output).unlink(missing_ok=True)
-        subprocess.run(
-            [
-                tool,
-                "a",
-                "-t7z",
-                "-snl",
-                "-mx=" + str(level),
-                "-m0=Copy" if not level else "-m0=LZMA2:d1m",
-                "-mmt=" + SEVENZIP_THREADS,
-                "-ms=off",
-                "-mtc=off",
-                "-mta=off",
-                "-mtm=off",
-                "-bd",
-                "-bso0",
-                "-bsp0",
-                output,
-                "./" + members[0][0],
-            ],
-            cwd=root,
-            env={
-                "PATH": "",
-                "LC_ALL": "C.UTF-8",
-                "TZ": "UTC",
-                "SOURCE_DATE_EPOCH": "0",
-            },
-            check=True,
-        )
-
-
 def write_tar(members, open_entry, stream):
     with tarfile.open(
         fileobj=stream,
@@ -328,36 +252,12 @@ def compressed_tar(members, open_entry, format, tool, level, output):
         tar.chmod(0o644)
         os.utime(tar, (0, 0))
         compressed = directory / ("release." + format)
-        if format == "tar.lz":
-            with compressed.open("wb") as destination:
-                subprocess.run(
-                    [tool, "-c", "-" + str(level), "./" + tar.name],
-                    cwd=directory,
-                    env=environment,
-                    stdout=destination,
-                    check=True,
-                )
-        else:
+        with compressed.open("wb") as destination:
             subprocess.run(
-                [
-                    tool,
-                    "a",
-                    "-t7z",
-                    "-mx=" + str(level),
-                    "-m0=Copy" if not level else "-m0=LZMA2:d1m",
-                    "-mmt=" + SEVENZIP_THREADS,
-                    "-ms=off",
-                    "-mtc=off",
-                    "-mta=off",
-                    "-mtm=off",
-                    "-bd",
-                    "-bso0",
-                    "-bsp0",
-                    str(compressed),
-                    "./" + tar.name,
-                ],
+                [tool, "-c", "-" + str(level), "./" + tar.name],
                 cwd=directory,
                 env=environment,
+                stdout=destination,
                 check=True,
             )
         os.replace(compressed, output)
@@ -868,7 +768,6 @@ def create_archive(
     compression_level,
     output,
     directory_manifest="",
-    sevenzip="",
     lzip="",
     split_zip_output=False,
     source_is_tree=False,
@@ -879,8 +778,7 @@ def create_archive(
     if platform == "macos" and not root_name.endswith(".app"):
         raise ValueError("macOS archive root must end in .app")
     if (
-        format
-        not in ("zip", "tar", "tar.gz", "tar.xz", "tar.bz2", "7z", "tar.lz", "tar.7z")
+        format not in ("zip", "tar", "tar.gz", "tar.xz", "tar.bz2", "tar.lz")
         or not 0 <= compression_level <= 9
     ):
         raise ValueError("Invalid archive format or compression level")
@@ -900,14 +798,12 @@ def create_archive(
         members = [(root_name, Entry("directory", 0o755))] + [
             (root_name + "/" + name, entry) for name, entry in sorted(entries.items())
         ]
-        if format == "7z":
-            sevenzip_archive(members, open_entry, sevenzip, compression_level, output)
-        elif format in ("tar.lz", "tar.7z"):
+        if format == "tar.lz":
             compressed_tar(
                 members,
                 open_entry,
                 format,
-                lzip if format == "tar.lz" else sevenzip,
+                lzip,
                 compression_level,
                 output,
             )

@@ -19,8 +19,6 @@ def _impl(ctx):
     if not architecture:
         fail("Unsupported portable payload architecture")
     tool = ctx.attr.tool[ElectronNsisToolInfo]
-    if ctx.attr.compression == "7z" and not tool.archive_compiler:
-        fail("7z compression requires an execution archive_compiler in the NSIS tool")
     output = ctx.actions.declare_file(ctx.label.name + ".exe")
     script = ctx.actions.declare_file(ctx.label.name + ".nsi")
     manifest = ctx.actions.declare_file(ctx.label.name + ".json")
@@ -40,14 +38,13 @@ def _impl(ctx):
         "installer_icon": ctx.file.icon.path if ctx.file.icon else "",
         "compiler": tool.compiler.path,
         "data": tool.data.path,
-        "archive_compiler": tool.archive_compiler.path if tool.archive_compiler else "",
         "verify_reproducible": ctx.attr.verify_reproducible,
     }))
     ctx.actions.run(
         executable = ctx.executable._packager,
         arguments = [manifest.path, output.path, script.path],
         inputs = [manifest, app.artifact, app.package_json, tool.data] + ([directories] if directories else []) + ([ctx.file.icon] if ctx.file.icon else []),
-        tools = [tool.runner] + ([tool.archive_runner] if ctx.attr.compression == "7z" else []),
+        tools = [tool.runner],
         outputs = [output, script],
         mnemonic = "ElectronPortable",
         progress_message = "Building portable Electron executable %{label}",
@@ -65,7 +62,7 @@ electron_portable = rule(
         "tool": attr.label(mandatory = True, providers = [ElectronNsisToolInfo], cfg = "exec"),
         "icon": attr.label(allow_single_file = [".ico"], doc = "Declared launcher icon."),
         "app_filename": attr.string(doc = "PORTABLE_EXECUTABLE_APP_FILENAME; defaults to the app executable stem."),
-        "compression": attr.string(default = "7z", values = ["7z", "zlib", "bzip2", "lzma", "off"]),
+        "compression": attr.string(default = "lzma", values = ["lzma", "zlib", "bzip2", "off"]),
         "verify_reproducible": attr.bool(default = False, doc = "Compile twice after relocating app/icon inputs; require identical executable and script bytes."),
         "_packager": attr.label(default = Label("//electron/private:portable_packager"), executable = True, cfg = "exec"),
         "_x64": attr.label(default = Label("@platforms//cpu:x86_64")),

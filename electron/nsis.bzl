@@ -4,7 +4,7 @@ load(":defs.bzl", "ElectronAppInfo")
 
 ElectronNsisToolInfo = provider(
     doc = "Execution makensis and its declared NSISDIR tree.",
-    fields = {"compiler": "Compiler executable.", "runner": "Compiler runfiles.", "data": "NSISDIR tree.", "archive_compiler": "Optional execution 7zip.", "archive_runner": "Optional 7zip runfiles."},
+    fields = {"compiler": "Compiler executable.", "runner": "Compiler runfiles.", "data": "NSISDIR tree."},
 )
 
 def _tool_impl(ctx):
@@ -12,16 +12,13 @@ def _tool_impl(ctx):
     if len(files) != 1 or not files[0].is_directory:
         fail("data must provide one NSISDIR tree")
     runner = ctx.attr.compiler[DefaultInfo].files_to_run
-    archive_runner = ctx.attr.archive_compiler[DefaultInfo].files_to_run if ctx.attr.archive_compiler else None
     return [
         ElectronNsisToolInfo(
             compiler = ctx.executable.compiler,
             runner = runner if runner.executable else ctx.executable.compiler,
             data = files[0],
-            archive_compiler = ctx.executable.archive_compiler,
-            archive_runner = archive_runner if archive_runner and archive_runner.executable else ctx.executable.archive_compiler,
         ),
-        DefaultInfo(files = depset([files[0]], transitive = [ctx.attr.compiler[DefaultInfo].files] + ([ctx.attr.archive_compiler[DefaultInfo].files] if ctx.attr.archive_compiler else []))),
+        DefaultInfo(files = depset([files[0]], transitive = [ctx.attr.compiler[DefaultInfo].files])),
     ]
 
 electron_nsis_tool = rule(
@@ -29,7 +26,6 @@ electron_nsis_tool = rule(
     attrs = {
         "compiler": attr.label(mandatory = True, executable = True, allow_single_file = True, cfg = "exec"),
         "data": attr.label(mandatory = True, cfg = "exec", doc = "Tree containing Include, Stubs, Plugins and Contrib, including the Unicode WinShell plugin for shortcut identity."),
-        "archive_compiler": attr.label(executable = True, allow_single_file = True, cfg = "exec", doc = "Declared 7zip; required for 7z payload compression."),
     },
 )
 
@@ -44,8 +40,6 @@ def _installer_impl(ctx):
     if not architecture:
         fail("Unsupported NSIS payload architecture")
     tool = ctx.attr.tool[ElectronNsisToolInfo]
-    if ctx.attr.compression == "7z" and not tool.archive_compiler:
-        fail("7z compression requires an execution archive_compiler in the NSIS tool")
     if ctx.file.license and ctx.attr.licenses:
         fail("license and licenses are mutually exclusive")
     for target in ctx.attr.licenses:
@@ -83,13 +77,12 @@ def _installer_impl(ctx):
         "updater_cache_name": ctx.attr.updater_cache_name,
         "architecture": architecture,
         "installation_scope": ctx.attr.installation_scope,
-        "archive_compiler": tool.archive_compiler.path if tool.archive_compiler else "",
     }))
     ctx.actions.run(
         executable = ctx.executable._packager,
         arguments = [manifest.path, output.path, script.path],
         inputs = [manifest, app.artifact, app.package_json, tool.data] + ([directories] if directories else []) + ([ctx.file.installer_icon] if ctx.file.installer_icon else []) + ([ctx.file.uninstaller_icon] if ctx.file.uninstaller_icon else []) + ([ctx.file.license] if ctx.file.license else []) + [target.files.to_list()[0] for target in ctx.attr.licenses],
-        tools = [tool.runner] + ([tool.archive_runner] if ctx.attr.compression == "7z" else []),
+        tools = [tool.runner],
         outputs = [output, script],
         mnemonic = "ElectronNsis",
         progress_message = "Building Windows installer %{label}",
@@ -114,7 +107,7 @@ electron_nsis = rule(
         "license": attr.label(allow_single_file = [".txt", ".rtf"], doc = "Declared UTF-8 text or RTF agreement. Interactive installation requires explicit acceptance; silent installs and updates skip pages."),
         "licenses": attr.label_keyed_string_dict(allow_files = [".txt", ".rtf"], doc = "Declared license files mapped to locales. Mutually exclusive with license. Multiple locales show a language selector during interactive installation."),
         "license_default_language": attr.string(default = "en_US", doc = "Fallback locale for licenses; must be declared. Windows UI language selects the initial locale when available."),
-        "compression": attr.string(default = "7z", values = ["7z", "zlib", "bzip2", "lzma", "off"]),
+        "compression": attr.string(default = "lzma", values = ["lzma", "zlib", "bzip2", "off"]),
         "updater_cache_name": attr.string(doc = "Stable app-update.yml cache name; seed current installer for differential updates."),
         "verify_reproducible": attr.bool(default = False, doc = "Compile twice in different directories and require identical installer bytes."),
         "_packager": attr.label(default = Label("//electron/private:nsis_packager"), executable = True, cfg = "exec"),

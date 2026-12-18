@@ -166,7 +166,6 @@ def installer_script(
     compression="zlib",
     updater_cache_name="",
     architecture="x64",
-    payload_archive="",
     build_version="",
     build_number="",
     file_associations=None,
@@ -264,7 +263,7 @@ def installer_script(
             )
         literal(label)
     app = Path(app)
-    if compression not in ("7z", "zlib", "bzip2", "lzma", "off"):
+    if compression not in ("zlib", "bzip2", "lzma", "off"):
         raise ValueError("Unsupported NSIS compressor")
     if architecture not in ("x64", "arm64"):
         raise ValueError("Unsupported Windows payload architecture")
@@ -314,7 +313,7 @@ def installer_script(
         "RequestExecutionLevel " + ("admin" if machine else "user"),
         *(
             ["SetCompress off"]
-            if compression in ("7z", "off")
+            if compression == "off"
             else ["SetCompressor " + compression]
         ),
         *(["SetCompressorDictSize 8"] if compression == "lzma" else []),
@@ -544,49 +543,20 @@ def installer_script(
         "SetOverwrite try",
         "ClearErrors",
     ]
-    if compression == "7z":
+    for name in sorted(directories):
         lines += [
-            "InitPluginsDir",
-            'SetOutPath "$PLUGINSDIR"',
-            'File "/oname=payload.7z" '
-            + q(source_path(payload_archive, "payload_archive")),
+            'CreateDirectory "$INSTDIR\\'
+            + name.replace("/", "\\").replace("$", "$$")
+            + '"',
             "IfErrors failed_install",
-            'SetOutPath "$INSTDIR"',
-            'Nsis7z::Extract "$PLUGINSDIR\\payload.7z"',
         ]
-        for name in sorted(directories):
-            lines += [
-                'CreateDirectory "$INSTDIR\\'
-                + name.replace("/", "\\").replace("$", "$$")
-                + '"',
-                "IfErrors failed_install",
-            ]
-        for name, path in files:
-            target = '"$INSTDIR\\' + name.replace("/", "\\").replace("$", "$$") + '"'
-            lines += [
-                "ClearErrors",
-                "FileOpen $0 " + target + " r",
-                "IfErrors failed_install",
-                "FileSeek $0 0 END $1",
-                "FileClose $0",
-                "IntCmp $1 " + str(path.stat().st_size) + " +2",
-                "Goto failed_install",
-            ]
-    else:
-        for name in sorted(directories):
-            lines += [
-                'CreateDirectory "$INSTDIR\\'
-                + name.replace("/", "\\").replace("$", "$$")
-                + '"',
-                "IfErrors failed_install",
-            ]
-        for name, path in files:
-            parent = str(Path(name).parent).replace("/", "\\").replace("$", "$$")
-            lines += [
-                'SetOutPath "$INSTDIR' + ("\\" + parent if parent != "." else "") + '"',
-                "File " + q("/oname=" + Path(name).name) + " " + q(source_path(path)),
-                "IfErrors failed_install",
-            ]
+    for name, path in files:
+        parent = str(Path(name).parent).replace("/", "\\").replace("$", "$$")
+        lines += [
+            'SetOutPath "$INSTDIR' + ("\\" + parent if parent != "." else "") + '"',
+            "File " + q("/oname=" + Path(name).name) + " " + q(source_path(path)),
+            "IfErrors failed_install",
+        ]
     lines += [
         'SetOutPath "$INSTDIR"',
         'WriteUninstaller "$INSTDIR\\Uninstall.exe"',
@@ -863,9 +833,6 @@ def compile_executable(manifest, output, script, script_builder):
     compiler = str(Path(manifest.pop("compiler")).resolve())
     data = str(Path(manifest.pop("data")).resolve())
     verify = manifest.pop("verify_reproducible", False)
-    archive_compiler = manifest.pop("archive_compiler", "")
-    if archive_compiler:
-        archive_compiler = str(Path(archive_compiler).resolve())
     executable = manifest["executable_name"]
     if not executable.endswith(".exe"):
         executable += ".exe"
@@ -917,69 +884,6 @@ def compile_executable(manifest, output, script, script_builder):
             prepared = directory / ("license" + Path(options["license"]).suffix)
             prepared.write_bytes(license_payload(options["license"]))
             options["license"] = str(prepared)
-        if options.get("compression") == "7z":
-            if not archive_compiler:
-                raise ValueError("7z compression requires a declared archive compiler")
-            payload = directory / "payload.7z"
-            options["payload_archive"] = str(payload)
-            script_builder(output=destination, **options)
-            listing = directory / "files.txt"
-            app = Path(options["app"]).resolve()
-            listing.write_text(
-                "".join(
-                    path.relative_to(app).as_posix() + "\n"
-                    for path in sorted(app.rglob("*"))
-                    if path.is_file()
-                ),
-                encoding="utf-8",
-            )
-            subprocess.run(
-                [
-                    archive_compiler,
-                    "a",
-                    "-t7z",
-                    "-mx=5",
-                    "-m0=LZMA2:d1m",
-                    "-mf=off",
-                    "-mmt=2",
-                    "-ms=off",
-                    "-mtc=off",
-                    "-mta=off",
-                    "-mtm=off",
-                    "-scsUTF-8",
-                    "-bd",
-                    "-bso0",
-                    "-bsp0",
-                    str(payload),
-                    "@" + str(listing),
-                ],
-                cwd=app,
-                env=environment,
-                check=True,
-            )
-            methods = subprocess.run(
-                [archive_compiler, "l", "-slt", str(payload)],
-                env=environment,
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout
-            selected = {
-                line.removeprefix("Method = ").strip()
-                for line in methods.splitlines()
-                if line.startswith("Method = ")
-            }
-            if any(
-                any(
-                    not (part == "Copy" or part.startswith("LZMA2"))
-                    for part in method.split()
-                )
-                for method in selected
-            ):
-                raise ValueError(
-                    "NSIS payload requires plain LZMA2 or Copy streams: "
-                    + repr(sorted(selected))
-                )
         text = script_builder(output=destination, **options)
         script_path.write_text(text, encoding="utf-8")
         subprocess.run(
@@ -996,7 +900,6 @@ def compile_executable(manifest, output, script, script_builder):
                 "output": destination.name,
                 "installer_icon": "installer.ico",
                 "uninstaller_icon": "uninstaller.ico",
-                "payload_archive": "payload.7z",
                 "license": path.name,
             }[role]
 

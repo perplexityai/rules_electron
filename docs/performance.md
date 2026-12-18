@@ -14,7 +14,7 @@ Current changes:
   Diagnostics verify their CAS digest, repository and commit before reporting timings.
 - Native smoke uploads the already-compressed BB ZIP with `compression-level: 0`, avoiding another deflate pass.
   This follows the [artifact action's guidance](https://github.com/actions/upload-artifact#altering-compressions-level-speed-v-size) for large incompressible files; product bytes remain unchanged.
-- Smoke ZIPs store `.7z` and `.lz` packages directly, alongside existing stored DEB/NSIS/AppImage members.
+- Smoke ZIPs store `.lz` packages directly, alongside existing stored DEB/NSIS/AppImage members.
   This avoids deflating the examples' compressed payloads again.
   Product archive generation remains unchanged.
 

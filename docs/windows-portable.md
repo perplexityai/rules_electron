@@ -1,6 +1,6 @@
 # Windows portable executables
 
-`electron_portable` packages a Windows `electron_app` with the same declared execution NSIS/7zip tools used by `electron_nsis`.
+`electron_portable` packages a Windows `electron_app` with the same declared execution NSIS tools used by `electron_nsis`.
 Assembly and compilation run on BB Linux.
 The launcher requests user execution and checks the native payload architecture before extracting.
 
