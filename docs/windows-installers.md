@@ -137,7 +137,7 @@ Default `7z` compression uses independent per-file LZMA2 streams, a 1 MiB dictio
 NSIS stores the archive without recompressing it and extracts through the declared plugin.
 Automatic architecture filters are disabled: the extractor predates newer ARM64 filters.
 Only plain LZMA2/Copy streams are accepted; extracted file sizes are checked before success.
-`compression` also accepts solid `zlib`, `bzip2`, `lzma` and `off`; the direct NSIS LZMA mode uses an 8 MiB dictionary.
+`compression` also accepts per-file `zlib`, `bzip2`, `lzma` and `off`; the direct NSIS LZMA mode uses an 8 MiB dictionary.
 `verify_reproducible = True` compiles a second installer using a copied input tree with changed mtimes and different source/output paths, then requires byte equality.
 The example enables this on v1 installers for both CPUs.
 No clock value enters generated scripts; file date saving is disabled.

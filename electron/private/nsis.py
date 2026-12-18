@@ -315,7 +315,7 @@ def installer_script(
         *(
             ["SetCompress off"]
             if compression in ("7z", "off")
-            else ["SetCompressor /SOLID " + compression]
+            else ["SetCompressor " + compression]
         ),
         *(["SetCompressorDictSize 8"] if compression == "lzma" else []),
         "SetDateSave off",

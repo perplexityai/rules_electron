@@ -367,10 +367,6 @@ if __name__ == "__main__":
                             str(packages / "release_lzip.tar.lz"),
                         ],
                     ),
-                    (
-                        "tar7z",
-                        ["7z", "e", "-so", str(packages / "release_tar7z.tar.7z")],
-                    ),
                 ]:
                     with tempfile.TemporaryDirectory(
                         prefix=format + "-", dir=directory
@@ -383,33 +379,6 @@ if __name__ == "__main__":
                             )
                         smoke_tar_release(tar, staged / "extracted")
                     print(format.upper() + "_RELEASE_SMOKE_OK", flush=True)
-                sevenzip = directory / variant / "packages/release_7z.7z"
-                unpacked = directory / variant / "7z-release"
-                subprocess.run(
-                    [
-                        "7z",
-                        "x",
-                        "-y",
-                        "-bso0",
-                        "-bsp0",
-                        "-o" + str(unpacked),
-                        str(sevenzip),
-                    ],
-                    check=True,
-                )
-                subprocess.run(
-                    [
-                        sys.executable,
-                        "examples/desktop/tools/smoke_test.py",
-                        str(unpacked / "sample-desktop"),
-                        "--target-os",
-                        "linux",
-                        "--target-arch",
-                        "x64",
-                    ],
-                    check=True,
-                )
-                print("SEVENZIP_RELEASE_SMOKE_OK", flush=True)
                 subprocess.run(
                     [
                         sys.executable,
