@@ -167,7 +167,7 @@ def add_entry(archive, entry, names):
         info.compress_type = (
             ZIP_STORED
             if entry.get("package")
-            and file.suffix in (".deb", ".exe", ".AppImage", ".7z", ".lz")
+            and file.suffix in (".deb", ".exe", ".AppImage", ".lz")
             else ZIP_DEFLATED
         )
         # Python 3.11 ZipFile.open uses ZipInfo's level, not the archive's.
