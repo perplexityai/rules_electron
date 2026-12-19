@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1 (2026-12-19)
+
+## What's Changed
+* fix(ci): exclude hermetic_execution_test from module-release runner by @longlho in https://github.com/perplexityai/rules_electron/pull/13
+* fix(ci): use --test_tag_filters=-external in module-release by @longlho in https://github.com/perplexityai/rules_electron/pull/16
+* fix: harden Bzlmod hygiene, bcr_test, examples, and CI coverage by @longlho in https://github.com/perplexityai/rules_electron/pull/14
+
+
+**Full Changelog**: https://github.com/perplexityai/rules_electron/compare/v1.0.0...v1.0.1
+
 ## 1.0.0 (2026-12-19)
 
 ## What's Changed
