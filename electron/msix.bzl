@@ -30,11 +30,13 @@ def _impl(ctx):
     profile = ctx.actions.declare_file(ctx.label.name + ".msix.profile.json") if ctx.attr.profile or ctx.attr.benchmark else None
     logos = {name: getattr(ctx.file, name) for name in ["logo_44", "logo_150", "store_logo"]}
     association_icons = []
+    association_icon_inputs = []
     for target, extension in ctx.attr.file_association_icons.items():
-        files = target.files.to_list()
+        files = target[DefaultInfo].files.to_list()
         if len(files) != 1 or not files[0].basename.endswith(".png"):
             fail("Each MSIX document icon requires one PNG file")
         association_icons.append({"source": files[0].path, "extension": extension})
+        association_icon_inputs.append(files[0])
     ctx.actions.write(manifest, json.encode(dict({
         "app": app.artifact.path,
         "package_json": app.package_json.path,
@@ -63,7 +65,7 @@ def _impl(ctx):
     ctx.actions.run(
         executable = ctx.executable._packager,
         arguments = [manifest.path, output.path] + ([profile.path] if profile else []),
-        inputs = [manifest, app.artifact, app.package_json] + [file for file in logos.values() if file] + ([ctx.file.manifest] if ctx.file.manifest else []) + ([ctx.file.resources_pri] if ctx.file.resources_pri else []) + ([directories] if directories else []) + [file for target in ctx.attr.file_association_icons for file in target.files.to_list()],
+        inputs = [manifest, app.artifact, app.package_json] + [file for file in logos.values() if file] + ([ctx.file.manifest] if ctx.file.manifest else []) + ([ctx.file.resources_pri] if ctx.file.resources_pri else []) + ([directories] if directories else []) + association_icon_inputs,
         outputs = [output] + ([profile] if profile else []),
         execution_requirements = {"no-cache": "1"} if profile else {},
         resource_set = {1: _resources_1, 2: _resources_2, 4: _resources_4, 8: _resources_8}[max(ctx.attr.compression_threads, 4 if ctx.attr.benchmark else 1)],

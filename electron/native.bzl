@@ -36,23 +36,42 @@ _addon = rule(
         "srcs": attr.label_list(cfg = _electron_abi),
         "windows_platform": attr.label(),
         "sdk_cxxstdlib": attr.bool(),
-        "_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist"),
+        "_allowlist_function_transition": attr.label(default = Label("@bazel_tools//tools/allowlists/function_transition_allowlist")),
     },
 )
 
-def electron_cc_addon(name, srcs, headers, deps = [], copts = [], defines = [], linkopts = [], sdk_cxxstdlib = False, visibility = None, tags = []):
-    """Build an addon; Windows uses Electron's MSVC ABI regardless of app compiler."""
+def electron_cc_addon(
+        name,
+        srcs,
+        headers,
+        deps = [],
+        copts = [],
+        defines = [],
+        linkopts = [],
+        sdk_cxxstdlib = False,
+        msvc_constraint = Label("@llvm//constraints/windows/abi:msvc"),
+        windows_x86_64_platform = Label("@llvm//platforms:windows_x86_64_msvc"),
+        windows_aarch64_platform = Label("@llvm//platforms:windows_aarch64_msvc"),
+        visibility = None,
+        tags = []):
+    """Build an addon; Windows uses Electron's MSVC ABI regardless of app compiler.
+
+    Defaults to `@llvm`'s Windows MSVC platforms and constraint, which require
+    registering `@llvm//toolchain:all` in the root module. Callers using a
+    different MSVC-compatible Windows toolchain can override `msvc_constraint`,
+    `windows_x86_64_platform`, and `windows_aarch64_platform`.
+    """
     if not any([d == "NODE_GYP_MODULE_NAME" or d.startswith("NODE_GYP_MODULE_NAME=") for d in defines]):
         identifier = "electron_" + "".join([name[i] if name[i] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" else "_" for i in range(len(name))])
         defines = ["NODE_GYP_MODULE_NAME=" + identifier] + defines
     windows = name + "_windows"
     macos = name + "_macos"
-    native.config_setting(name = windows, constraint_values = ["@platforms//os:windows"])
-    native.config_setting(name = macos, constraint_values = ["@platforms//os:osx"])
+    native.config_setting(name = windows, constraint_values = [Label("@platforms//os:windows")])
+    native.config_setting(name = macos, constraint_values = [Label("@platforms//os:osx")])
     for cpu in ["x86_64", "aarch64"]:
         native.config_setting(
             name = windows + "_" + cpu,
-            constraint_values = ["@platforms//os:windows", "@platforms//cpu:" + cpu],
+            constraint_values = [Label("@platforms//os:windows"), Label("@platforms//cpu:" + cpu)],
         )
     cc_binary(
         name = name + "_unix.node",
@@ -62,7 +81,7 @@ def electron_cc_addon(name, srcs, headers, deps = [], copts = [], defines = [], 
         defines = defines,
         linkopts = select({":" + macos: ["-Wl,-undefined,dynamic_lookup"], "//conditions:default": []}) + select({_SDK_RUNTIME: ["-nostdlib++"], "//conditions:default": []}) + linkopts,
         linkshared = True,
-        target_compatible_with = select({":" + windows: ["@platforms//:incompatible"], "//conditions:default": []}),
+        target_compatible_with = select({":" + windows: [Label("@platforms//:incompatible")], "//conditions:default": []}),
         visibility = ["//visibility:private"],
         tags = tags,
     )
@@ -74,7 +93,7 @@ def electron_cc_addon(name, srcs, headers, deps = [], copts = [], defines = [], 
         defines = defines,
         linkopts = ["/delayload:node.exe"] + linkopts,
         linkshared = True,
-        target_compatible_with = ["@platforms//os:windows", "@llvm//constraints/windows/abi:msvc"],
+        target_compatible_with = [Label("@platforms//os:windows")] + ([msvc_constraint] if msvc_constraint else []),
         visibility = ["//visibility:private"],
         tags = tags,
     )
@@ -83,8 +102,8 @@ def electron_cc_addon(name, srcs, headers, deps = [], copts = [], defines = [], 
         sdk_cxxstdlib = sdk_cxxstdlib,
         srcs = select({":" + windows: [":" + name + "_windows.dll"], "//conditions:default": [":" + name + "_unix.node"]}),
         windows_platform = select({
-            ":" + windows + "_x86_64": "@llvm//platforms:windows_x86_64_msvc",
-            ":" + windows + "_aarch64": "@llvm//platforms:windows_aarch64_msvc",
+            ":" + windows + "_x86_64": windows_x86_64_platform,
+            ":" + windows + "_aarch64": windows_aarch64_platform,
             "//conditions:default": None,
         }),
         visibility = visibility,

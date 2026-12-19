@@ -62,7 +62,7 @@ Native fixture contains a target-built PE, not a complete Electron installation.
 
 Current limits: empty directory leaves and symlinks fail explicitly; no placeholder files replace them.
 Production signing, URI/file activation behavior, language/scale assets and App Installer publishing remain open.
-The source-built signer now passes a [BB MSIX signing/verification round trip](https://formatjs.buildbuddy.io/invocation/feb26e4f-2453-4ff3-ab50-81f58c7dd10e), including preserved payload hashes and reproducible signed bytes.
+The source-built signer now passes a BB MSIX signing/verification round trip, including preserved payload hashes and reproducible signed bytes.
 Signed minimal fixtures passed native trust, tamper rejection, install/helper launch/removal and certificate cleanup on both Windows CPUs; see [signing stages](signing.md).
 This rule does not establish electron-updater support for MSIX.
 Existing NSIS updater lifecycle stays independently covered.
@@ -75,8 +75,8 @@ It reads integrity metadata without modifying the installed WindowsApps tree.
 Portable-app tamper tests remain separate.
 NSIS updater discovery is not run inside MSIX.
 
-The [5ded5f6 BB suite](https://formatjs.buildbuddy.io/invocation/46b6948e-0d57-4c5b-b64c-640d9216984e) and [seven-variant cross-build](https://formatjs.buildbuddy.io/invocation/00631cb7-3597-494c-b303-de0dd1db95aa) passed.
-Native [Windows x64](https://github.com/formatjs/rules_electron/actions/runs/42572824736/job/129014064007) and [ARM64](https://github.com/formatjs/rules_electron/actions/runs/42572824736/job/129014064054) installed v1, launched actual Electron, upgraded to v2, launched again and removed the package and temporary certificate.
+The 5ded5f6 BB suite and seven-variant cross-build passed.
+Native Windows x64 and ARM64 installed v1, launched actual Electron, upgraded to v2, launched again and removed the package and temporary certificate.
 Both versions reported MSIX identity and native CPU, exercised the sandboxed renderer/preload, loaded the target-built addon/helper and checked packaged resources and multi-ASAR integrity metadata.
 This proves deployment for the pinned prebuilt runtime; production release validation remains unverified.
 
@@ -85,18 +85,18 @@ Windows passes the URI or file path as one quoted argument; app code owns argume
 File-handler identities stay stable across package versions.
 Package deployment advertises candidates without setting user defaults.
 The native gate enumerates protocol/file handlers through public Shell APIs, matches the package AppUserModelID after install and upgrade, then requires its handlers absent after removal.
-The [a414167 suite](https://formatjs.buildbuddy.io/invocation/e7a825cf-7484-4ddd-89c0-53e6e537dad7) and [cross-build](https://formatjs.buildbuddy.io/invocation/9e8e3e21-1436-4f16-be19-7b2fa0265ad7) passed.
-Native [Windows x64](https://github.com/formatjs/rules_electron/actions/runs/42574732274/job/129019965855) and [ARM64](https://github.com/formatjs/rules_electron/actions/runs/42574732274/job/129019965955) passed both schemes and file types after install/upgrade, then absence after removal, plus the real Electron lifecycle.
+The a414167 suite and cross-build passed.
+Native Windows x64 and ARM64 passed both schemes and file types after install/upgrade, then absence after removal, plus the real Electron lifecycle.
 The earlier ARM64 run passed these MSIX checks before an unrelated NSIS update timeout; see [installer diagnostics](windows-installers.md).
 
 Cold activation checks now invoke the installed app through its registered [`IAssocHandler`](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-iassochandler-invoke), using both protocol schemes and file extensions after install and upgrade.
 Electron must report the exact URI or file path, Unicode document content, package identity, CPU and version, then exit.
 Reports require a pre-created nonce directory in the user's temporary directory.
 The activation helper is compiled on BB; native hosts only execute it.
-The [da21d47 matrix](https://github.com/formatjs/rules_electron/actions/runs/42715968227) delivered all four handlers after install and upgrade on Windows x64 and ARM64, then removed handlers, package and fixture certificate.
+The da21d47 matrix delivered all four handlers after install and upgrade on Windows x64 and ARM64, then removed handlers, package and fixture certificate.
 The x64 job later failed its separate machine NSIS process-observer gate.
 The fixture now reports its canonical executable path before exit.
-The [24ca713 matrix](https://github.com/formatjs/rules_electron/actions/runs/42718669450) passed that check and all eight activation cases on both Windows CPUs.
+The 24ca713 matrix passed that check and all eight activation cases on both Windows CPUs.
 Its x64 job still failed the separate machine NSIS observer gate.
 
 `electron_msix.file_association_icons` maps declared PNG labels to registered extensions, for example `{"//assets:document.png": ".example"}`.

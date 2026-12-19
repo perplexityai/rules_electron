@@ -63,20 +63,20 @@ Races stop promotion.
 Both upload modes set explicit `application/msix`, `application/msixbundle` and `application/appinstaller` content types.
 This operation does not validate certificate trust or publish dependency sets.
 
-The [2b99e00 BB suite](https://formatjs.buildbuddy.io/invocation/17a41b65-4f45-4eba-9a98-a71e8f112e4f) and [seven cross-builds](https://formatjs.buildbuddy.io/invocation/85bff46d-ad69-4aad-b284-30b91e75e3d8) passed.
+The 2b99e00 BB suite and seven cross-builds passed.
 Tests check identity, policy, URL boundaries, immutable inputs, relocation/mtime stability and UTF-8/UTF-16 manifests.
 Native x64/ARM64 fixtures serve only unchanged BB outputs on loopback, install v1 through App Installer, adopt its URI through `GetAppInstallerInfo`, update to v2, launch real Electron and remove the package.
 Existing signature/activation tests remain separate.
-[All four native hosts passed](https://github.com/formatjs/rules_electron/actions/runs/42767185353), including the complete handoff on Windows x64/ARM64.
-The [3445e4f BB suite](https://formatjs.buildbuddy.io/invocation/21a9f3d8-4d73-4216-b158-ce2463d2c854) passed the public publication command against a signature-verifying server: exact bytes/names, MIME, ordering, retries, identity rejection and channel races.
+All four native hosts passed, including the complete handoff on Windows x64/ARM64.
+The 3445e4f BB suite passed the public publication command against a signature-verifying server: exact bytes/names, MIME, ordering, retries, identity rejection and channel races.
 No live release was published.
 
 An additional native gate now checks Windows' [`CheckUpdateAvailabilityAsync`](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.package.checkupdateavailabilityasync?view=winrt-28000) for no updates, an available v2, then no updates after installation.
 It uses `PackageManager.FindPackageForUser` rather than the documented unsupported `Package.Current` path.
-The [6d9edc2 native workflow](https://github.com/formatjs/rules_electron/actions/runs/42768748680) passed all three states on both Windows CPUs and passed all four hosts.
+The 6d9edc2 native workflow passed all three states on both Windows CPUs and passed all four hosts.
 The short fixture does not prove background timing, prompt UX, fallback server failover or production certificate trust.
 
-The [84c7f91 BB suite](https://formatjs.buildbuddy.io/invocation/c67ceb15-8fad-42cb-8dfc-1e473fdbb0e2) and [cross-build](https://formatjs.buildbuddy.io/invocation/885a6a41-2172-4eae-a5c9-0a37265a4f42) passed bundle descriptor/publication tests.
-[All four native hosts passed](https://github.com/formatjs/rules_electron/actions/runs/42772882916), including the complete MainBundle handoff on Windows x64/ARM64.
+The 84c7f91 BB suite and cross-build passed bundle descriptor/publication tests.
+All four native hosts passed, including the complete MainBundle handoff on Windows x64/ARM64.
 The fixture reuses the same BB-built signed v1/v2 bundles for direct deployment and a separate App Installer handoff, checking native CPU selection, adopted URI, update availability, real Electron execution and uninstall.
 It serves unchanged descriptor/bundle bytes.

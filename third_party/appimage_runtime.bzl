@@ -3,10 +3,10 @@
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 
 def _runtime_platform(settings, attr):
-    _ = settings, attr
+    _ = settings
     return {
         "//command_line_option:force_pic": True,
-        "//command_line_option:platforms": [str(Label("@llvm//platforms:linux_" + attr.architecture + "_musl"))],
+        "//command_line_option:platforms": [str(attr.target_platform)],
     }
 
 _runtime_transition = transition(
@@ -25,24 +25,36 @@ _runtime = rule(
     executable = True,
     attrs = {
         "binary": attr.label(mandatory = True, executable = True, cfg = _runtime_transition),
-        "architecture": attr.string(mandatory = True),
-        "_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist"),
+        "target_platform": attr.label(mandatory = True),
+        "_allowlist_function_transition": attr.label(default = Label("@bazel_tools//tools/allowlists/function_transition_allowlist")),
     },
 )
 
-def static_pie_runtime(name, **kwargs):
+def static_pie_runtime(
+        name,
+        musl_constraint = Label("@llvm//constraints/libc:musl"),
+        linux_x86_64_platform = Label("@llvm//platforms:linux_x86_64_musl"),
+        linux_aarch64_platform = Label("@llvm//platforms:linux_aarch64_musl"),
+        **kwargs):
+    """Build a static PIE Linux binary using a musl platform transition.
+
+    Defaults to `@llvm`'s musl platforms and constraint, which require
+    registering `@llvm//toolchain:all` in the root module. Callers using a
+    different musl C++ toolchain can override `musl_constraint`,
+    `linux_x86_64_platform`, and `linux_aarch64_platform`.
+    """
     cc_binary(
         name = name + "_native",
         tags = ["manual"] + kwargs.pop("tags", []),
-        target_compatible_with = kwargs.pop("target_compatible_with", []) + ["@llvm//constraints/libc:musl"],
+        target_compatible_with = kwargs.pop("target_compatible_with", []) + ([musl_constraint] if musl_constraint else []),
         **kwargs
     )
     _runtime(
         name = name,
         binary = ":" + name + "_native",
-        architecture = select({
-            "@platforms//cpu:x86_64": "x86_64",
-            "@platforms//cpu:aarch64": "aarch64",
+        target_platform = select({
+            Label("@platforms//cpu:x86_64"): linux_x86_64_platform,
+            Label("@platforms//cpu:aarch64"): linux_aarch64_platform,
         }),
-        target_compatible_with = ["@platforms//os:linux"],
+        target_compatible_with = [Label("@platforms//os:linux")],
     )

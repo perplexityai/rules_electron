@@ -89,16 +89,28 @@ py_test(
 electron_macos_dmg_release_tool(
     name = "dmg_release_cli",
     signer = "@rcodesign_linux_x64//:rcodesign",
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
 )
 
 electron_macos_dmg_signing_tool(
     name = "dmg_signing_cli",
     signer = "@rcodesign_linux_x64//:rcodesign",
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
 )
 
 electron_macos_dmg_notarization_tool(
     name = "dmg_notary_cli",
     signer = "@rcodesign_linux_x64//:rcodesign",
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
 )
 
 electron_macos_distribution_tool(
@@ -107,6 +119,10 @@ electron_macos_distribution_tool(
     entitlements = "fixtures/release-entitlements.plist",
     entitlements_inherit = ":fixtures/release-entitlements.plist",
     signer = "@rcodesign_linux_x64//:rcodesign",
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
 )
 
 py_test(
@@ -200,16 +216,28 @@ py_test(
 electron_macos_notarization_tool(
     name = "notarization_cli",
     signer = "@rcodesign_linux_x64//:rcodesign",
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
 )
 
 electron_macos_release_tool(
     name = "macos_release_cli",
     signer = "@rcodesign_linux_x64//:rcodesign",
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
 )
 
 electron_macos_signing_tool(
     name = "macos_signing_cli",
     signer = "@rcodesign_linux_x64//:rcodesign",
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
 )
 
 py_test(

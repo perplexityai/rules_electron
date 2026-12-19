@@ -131,7 +131,6 @@ py_binary(
     name = "publish_appinstaller",
     srcs = ["publish_appinstaller.py"],
     main = "publish_appinstaller.py",
-    target_compatible_with = ["@platforms//os:linux"],
     deps = [":appinstaller_publication"],
 )
 
@@ -146,7 +145,6 @@ py_binary(
     name = "publish_s3",
     srcs = ["publish_s3.py"],
     main = "publish_s3.py",
-    target_compatible_with = ["@platforms//os:linux"],
     deps = [":publication"],
 )
 
@@ -161,7 +159,6 @@ py_binary(
     name = "publish_github",
     srcs = ["publish_github.py"],
     main = "publish_github.py",
-    target_compatible_with = ["@platforms//os:linux"],
     deps = [":publication"],
 )
 

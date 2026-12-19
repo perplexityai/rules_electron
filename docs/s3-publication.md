@@ -48,8 +48,8 @@ ACL/storage-class/encryption overrides, credential refresh and live cloud-policy
 Bucket defaults own storage policies.
 Exceptions and service bodies are withheld from command output.
 
-The [d1a8e7f BB suite](https://formatjs.buildbuddy.io/invocation/c323eb72-4e0b-4e8a-a238-b11ac186d84a) passed single-part publication tests.
+The d1a8e7f BB suite passed single-part publication tests.
 BB tests run AWS's documented GET/PUT signature vectors and the public executable against a signature-verifying loopback server.
 They exercise session tokens, Unicode keys, repeated slashes, exact bytes/order, identical retry, concurrent channels, HTTP 409, redirects, wrong signatures, corrupt feeds and the object-size boundary.
-The [a2a6277 BB suite](https://formatjs.buildbuddy.io/invocation/99e04ace-069c-407f-aca3-72120237fbcb) passed multipart cases: three parts with a short final part, signed query parameters, identical-object retry, part failure, completion conflict and embedded HTTP 200 errors.
+The a2a6277 BB suite passed multipart cases: three parts with a short final part, signed query parameters, identical-object retry, part failure, completion conflict and embedded HTTP 200 errors.
 These tests do not establish live AWS or other provider interoperability.

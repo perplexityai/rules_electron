@@ -57,7 +57,7 @@ A path-based form also appears in [Chromium's Linux-compatible generator](https:
 BB tests decode the packaged alias and image bytes, check actual catalog IDs/dates and compare relocated builds.
 Native smoke resolves the packaged background alias through macOS descriptors and compares captured Finder-window pixels with the declared PNG through native color management.
 The picture getter is recorded as a diagnostic; it throws `-10000` on the hosted Finder even when the generated alias resolves.
-The [74601b7 BB suite](https://formatjs.buildbuddy.io/invocation/6452fea3-0ac9-41ca-b955-5d6f01d02dc0), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/4e19bcdb-a3a6-4a34-8bed-30313e3bfc2b) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42730207912) passed.
+The 74601b7 BB suite, seven cross-builds and all four native hosts passed.
 The macOS host resolved the packaged alias and compared three clear Finder-window samples with the same PNG through native color management: all samples were identical, `[187, 187, 187, 255]`.
 Screenshots stay temporary; only numeric samples enter logs.
 Existing signatures and updater lifecycle also passed.
@@ -98,7 +98,7 @@ The `LPic` default field is a resource index; region IDs belong in the mapping e
 Native tests cover Japanese fallback at indices 0 and 1, with distinct French text preventing a false match.
 BB tests independently decode mappings, preserve disk bytes and compare relocated/reordered inputs.
 
-The [63c5336 suite](https://formatjs.buildbuddy.io/invocation/806bf4c6-ca76-454a-a85a-7738885460f3), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/c3ede607-29e9-41b6-bb13-43d6140a79d5) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42756233079) passed.
+The 63c5336 suite, seven cross-builds and all four native hosts passed.
 macOS displayed each GUI license, refused mounting after Disagree and mounted the app after Agree.
 Both RTF variants required visible CJK/emoji text.
 Finder pixels, signatures, runtime and updater checks also passed.
@@ -114,7 +114,7 @@ It emits `TEXT` beside unchanged `RTF ` bytes at the same resource ID.
 Companion text must fit the locale's legacy encoding.
 Duplicate/undeclared locales, non-RTF primaries and invalid text fail.
 Companion files share the existing input size budget and deterministic staging.
-The example's [English](https://github.com/formatjs/rules_electron/actions/runs/42756502868) and [Japanese](https://github.com/formatjs/rules_electron/actions/runs/42756887515) CLI probes matched each decoded companion in full, refused mounting after No and mounted the payload after Yes.
+The example's English and Japanese CLI probes matched each decoded companion in full, refused mounting after No and mounted the payload after Yes.
 GUI tests retain the RTF Unicode check.
 RTF-only images mounted through `hdiutil` without requesting consent; declare a plain-text companion when terminal consent is required.
 
@@ -144,13 +144,13 @@ No host alias discovery, Finder, mounting or AppleScript runs in artifact action
 Geometry/color inputs and metadata bytes participate in deterministic image identity.
 BB tests decode the packaged settings and auto-open catalog ID, preserve app seals and compare relocated input bytes.
 Native smoke reads settings through Finder without changing them.
-The [02da44f BB suite](https://formatjs.buildbuddy.io/invocation/72077f05-f043-461a-9c1a-30812c6c80e5), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/ca91b301-efe5-433b-9f40-963cc2ec0e8c) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42720828995) passed window geometry, icon positions/sizes, background color, strict app signatures and the full existing installer/update smoke.
+The 02da44f BB suite, seven cross-builds and all four native hosts passed window geometry, icon positions/sizes, background color, strict app signatures and the full existing installer/update smoke.
 The native geometry check converts Cocoa bounds using the actual display height.
 See the [codec contract](https://ds-store.readthedocs.io/en/latest/index.html).
 
 BB tests independently decode UDIF block maps, check compressed/uncompressed CRC32 values, compare relocated ZIP/tree inputs, and read the image payload with xorriso.
 The native macOS smoke verifies/mounts the BB image read-only, copies the app, checks code signatures, then launches Electron with renderer/addon checks.
-[BB tests](https://formatjs.buildbuddy.io/invocation/85851da1-bece-4be0-b8b7-853614f83011), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/576b1a73-ee26-4463-8fa6-f0b1c7dad45b) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42680079490) passed.
+BB tests, seven cross-builds and all four native hosts passed.
 The macOS ARM64 host verified/mounted the image, checked strict app signatures and launched the copied app.
 The writer leaves regular-file Finder metadata empty; adding default type/creator codes invalidates strict signatures.
 
@@ -160,7 +160,7 @@ The signed app bundle stays immutable; icon bytes participate in volume identity
 BB tests read catalog flags independently, compare relocated image bytes and reject malformed icons or output/input aliases.
 Native smoke asks NSWorkspace for the mounted volume icon and compares its rendered pixels against the same declared app icon through native color management.
 Exact ICNS byte equality is also required.
-The [69c3287 suite](https://formatjs.buildbuddy.io/invocation/a1cf3460-1178-4f32-acd9-3738a09b3bfb), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/d86d10a4-aba4-41c4-ba30-d376cf53a1e1) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42724309931) passed.
+The 69c3287 suite, seven cross-builds and all four native hosts passed.
 The flag follows [Apple TN1150](https://developer.apple.com/library/archive/technotes/tn/tn1150.html).
 
 ## Release clients

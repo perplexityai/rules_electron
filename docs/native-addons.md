@@ -37,11 +37,11 @@ No Visual Studio `delayimp.h` or prebuilt `delayimp.lib` is assumed; hooks and t
 The public desktop fixture keeps its stable Node-API addon and adds a context-aware Node/V8 addon.
 Its explicit SDK pins Electron 39 headers/import libraries and V8's compression, sandbox and external-code-space settings.
 Native smoke calls V8 functions in the main thread and a worker, checks ABI 140 and rejects a module deliberately built for ABI 139. All seven payload variants check addon architecture.
-All seven variants [cross-built on BB](https://formatjs.buildbuddy.io/invocation/dd78db17-584f-45c7-acc8-0341811df7ae).
-Native Linux x64, macOS ARM64 and Windows x64/ARM64 pass main/worker calls and wrong-ABI rejection in [the native run](https://github.com/formatjs/rules_electron/actions/runs/42647252981).
+All seven variants cross-built on BB.
+Native Linux x64, macOS ARM64 and Windows x64/ARM64 pass main/worker calls and wrong-ABI rejection in the native run.
 
 The matching SDK now builds Chromium's exact libc++ sources with native Bazel rules, Electron's ABI version 1/`std::__Cr` configuration and declared toolchain runtime inputs.
 The new main/worker probes pass shared backing-store ownership across V8's STL boundary and check the returned bytes.
-All seven variants [cross-build on BB](https://formatjs.buildbuddy.io/invocation/aca4f1f5-ccaf-4d7e-bdb8-4fe543a52fa4).
-Linux x64, macOS ARM64 and Windows x64/ARM64 pass these probes and the existing installer/update checks in [the native run](https://github.com/formatjs/rules_electron/actions/runs/42661122523).
+All seven variants cross-build on BB.
+Linux x64, macOS ARM64 and Windows x64/ARM64 pass these probes and the existing installer/update checks in the native run.
 See the [source inputs](../examples/desktop/native/libcxx/README.md).

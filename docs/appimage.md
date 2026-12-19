@@ -55,16 +55,16 @@ A declared Python action generates Squashfuse swap includes; no host `sed`, conf
 The libfuse mount patch comes from the pinned runtime source.
 A linker-script patch places metadata before `.text`, since static PIE has no `.interp`.
 
-Runtime foundation passed [BB tests](https://formatjs.buildbuddy.io/invocation/9f538ebc-efad-4e04-84f4-0e4d45eee3a9) and [cross-builds](https://formatjs.buildbuddy.io/invocation/990be492-1b3b-4026-9073-101ec8bc3d66) at `2534183`.
+Runtime foundation passed BB tests and cross-builds at `2534183`.
 The native Linux x64 test executed real gzip/zstd payloads through extraction and extract-and-run.
 ARM64 was linked without execution.
 
-Public packaging, launcher and embedded-map/feed gates passed [BB tests](https://formatjs.buildbuddy.io/invocation/bfc80e1b-4fe9-4084-9bd1-96ffe6e00c58) and [both Linux cross-builds](https://formatjs.buildbuddy.io/invocation/cc507b2f-cc19-4c07-8df0-39715e050a4b) at `f178722`.
+Public packaging, launcher and embedded-map/feed gates passed BB tests and both Linux cross-builds at `f178722`.
 Tests compare directory/ZIP imports across changed paths/mtimes, then verify metadata, resource links, tracked empty directories, chunk checksums and exit-after-install behavior with a real executable payload.
 Cross-actions produce final AppImages and feeds without executing ARM64 binaries.
 
 The desktop example assembles real Electron v1/v2 AppImages and a v2 feed for both Linux CPUs on BB.
-[Native validation](https://github.com/formatjs/rules_electron/actions/runs/42556985004) passed at `4b7867b`, along with the other three native host jobs.
+Native validation passed at `4b7867b`, along with the other three native host jobs.
 
 Linux x64 mounted v1 through FUSE, rejected a corrupt SHA-512 download and used the pinned client's `autoUpdater` / `AppImageUpdater` for differential replacement.
 Both versioned and custom filenames passed exact installed-byte checks and v2 relaunch in extraction and mounted modes.

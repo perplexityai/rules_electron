@@ -132,5 +132,6 @@ electron_dmg = rule(
         "_converter": attr.label(default = Label("//electron/tools:dmg"), executable = True, cfg = "exec"),
         "_packager": attr.label(default = Label("//electron/private:dmg_packager"), executable = True, cfg = "exec"),
     }),
+    exec_compatible_with = [str(Label("@platforms//os:linux"))],
     doc = "Package immutable macOS app bytes as a read-only zlib-compressed HFS+ UDIF image, without target execution or host tools.",
 )

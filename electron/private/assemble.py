@@ -520,9 +520,15 @@ def assemble(
                 # Electron 45 locates its WER helper using the executable basename.
                 helper.rename(branded_helper)
     if windows_resource_tool:
+        environment = dict(os.environ)
+        environment.pop("NODE_OPTIONS", None)
+        environment.pop("NODE_PATH", None)
+        environment["LC_ALL"] = "C.UTF-8"
+        environment["TZ"] = "UTC"
         subprocess.run(
             [
                 windows_resource_tool["node"],
+                "--no-global-search-paths",
                 windows_resource_tool["script"],
                 windows_resource_tool["modules"],
                 str(binary),
@@ -540,6 +546,7 @@ def assemble(
                 ),
             ],
             check=True,
+            env=environment,
         )
     if fuses:
         set_fuses(binary, fuses)

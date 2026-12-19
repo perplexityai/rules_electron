@@ -43,9 +43,9 @@ electron_archive(
 ```
 
 BB interoperability checks cover native lzip compression with independent LZMA/header/trailer decoding, relocation/mtime reproducibility, Unicode paths and macOS signature bytes.
-The [1772ee8 suite](https://formatjs.buildbuddy.io/invocation/1951142b-2935-4178-8b33-0457d06b54a8) passed those checks and the public rules' actual app-fixture outputs.
+The 1772ee8 suite passed those checks and the public rules' actual app-fixture outputs.
 Desktop `release_lzip` targets enter both Linux cross-builds; Linux x64 smoke decodes and launches the packaged Electron app.
-The [8ec226b suite](https://formatjs.buildbuddy.io/invocation/db320be9-7576-4458-a8e4-1df2fac8973a), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/769e347f-4145-49e0-8e55-2b9734638a2e) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42744591879) passed.
+The 8ec226b suite, seven cross-builds and all four native hosts passed.
 Linux x64 executed the BB-built GNU lzip decoder, then launched Electron from both extracted formats.
 Linux ARM64 remains build-only.
 ZIP/tar compressors come from the declared Python toolchain.
@@ -68,14 +68,14 @@ Archive generation alone does not establish an installed-app updater lifecycle f
 
 BB tests cover tree and macOS ZIP inputs, changed paths/mtimes/order, executable modes, signed-byte preservation, framework links and rejected archive graphs.
 The desktop macOS smoke consumes this rule's ZIP, then verifies native launch, code signatures and ASAR integrity on its matching host.
-[33244d8 validation](https://github.com/formatjs/rules_electron/actions/runs/42352517657) passed BB cross-builds and all four native host jobs.
+33244d8 validation passed BB cross-builds and all four native host jobs.
 ZIP/tar.gz rule outputs also passed the BB Linux fixture test.
 Native installed-app tar.gz update behavior remains separate from archive generation.
 
 The Linux example also builds `release_tar.tar.gz` on BB.
 Its native x64 smoke checks archive ownership/timestamps, extracts with Python's data filter, then runs the relocated app, native addon and ASAR checks.
-The [0e7c8dd cross-build](https://formatjs.buildbuddy.io/invocation/53c2f516-85fa-4662-94d3-bde44a3646e8) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42522746234) passed, including `TAR_RELEASE_SMOKE_OK` on Linux x64.
+The 0e7c8dd cross-build and all four native hosts passed, including `TAR_RELEASE_SMOKE_OK` on Linux x64.
 Linux ARM64 remains cross-built without a native host.
 
-The [dfb15d7 assembly suite](https://formatjs.buildbuddy.io/invocation/ad07dce8-0c3b-472b-b498-a74fb3748cb8) also passed real ZIP and all four tar rule outputs, changed source paths/mtimes, compression boundaries, macOS signed bytes and framework links.
+The dfb15d7 assembly suite also passed real ZIP and all four tar rule outputs, changed source paths/mtimes, compression boundaries, macOS signed bytes and framework links.
 This validates the compressors in the declared Python toolchain; no host archive tools run.

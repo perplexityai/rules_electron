@@ -27,7 +27,7 @@ PNG icon mappings use pixel sizes such as `"256"`; SVG uses `"scalable"`.
 Square PNG headers select the hicolor pixel-size directory; SVG uses `scalable`.
 Files install in `mimetypes/` using the [standard MIME icon name](https://specifications.freedesktop.org/shared-mime-info/latest/ar01s02.html): the MIME type with `/` replaced by `-`.
 Unknown MIME mappings, duplicate sizes, non-square PNGs, malformed PNG headers/chunks and non-SVG roots fail packaging.
-[BB tests](https://formatjs.buildbuddy.io/invocation/fb94dbba-3278-42e5-bd81-82bbc4d7ee10), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/e5b19f38-f0ff-4c51-b0ff-bba60be49d74) and [native Linux x64 smoke](https://github.com/formatjs/rules_electron/actions/runs/42539365870/job/128910750036) passed for af0448f: icon lookup and PNG decoding after v1 installation and real DebUpdater v2 installation, followed by purge.
+BB tests, seven cross-builds and native Linux x64 smoke passed for af0448f: icon lookup and PNG decoding after v1 installation and real DebUpdater v2 installation, followed by purge.
 GTK can choose a current theme's generic MIME icon before inherited hicolor icons; see [theme lookup order](https://docs.gtk.org/gtk3/method.IconTheme.choose_icon.html).
 The smoke checks named lookup through normal theme inheritance and GIO MIME resolution in hicolor, then decodes the installed PNG.
 A user's selected theme can override its presentation.
@@ -62,7 +62,7 @@ The default retains normalized `0755` executable modes for user-namespace sandbo
 
 Example DEBs enable this option.
 Installed v1/v2 smoke checks helper ownership and mode, clears host sandbox overrides, and launches with `--disable-namespace-sandbox` to exercise Chromium's setuid fallback.
-Both versions, installed updater and purge passed on the native Linux x64 host for [255731d](https://github.com/formatjs/rules_electron/actions/runs/42520835627/job/128853879770).
+Both versions, installed updater and purge passed on the native Linux x64 host for 255731d.
 Distribution-specific confinement and AppImage remain open.
 
 ## RPM
@@ -106,7 +106,7 @@ Defaults refresh available desktop/MIME/icon caches after installation and remov
 Scripts run only under the destination package manager.
 The installed `package-type` marker selects real `RpmUpdater`; generate its feed from the final RPM with `electron_update_feed`.
 
-[BB tests](https://formatjs.buildbuddy.io/invocation/276cf1f2-461e-4ee6-a306-c0b28eb38d92), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/d2da0d6a-fcdb-4484-a424-c062871ba902) and [native Fedora lifecycle](https://github.com/formatjs/rules_electron/actions/runs/42544004368/job/128925130857) passed with electron-updater 6.8.11 and its corrected dnf detection.
+BB tests, seven cross-builds and native Fedora lifecycle passed with electron-updater 6.8.11 and its corrected dnf detection.
 CI cross-builds both CPUs on BB.
 Native Linux x64 smoke provisions an immutable official Fedora 43 container, installs the BB artifact through dnf, checks real RPM digests/file verification, launches v1, rejects a corrupted update, installs v2 through `RpmUpdater`, launches v2 and removes the package.
 The container executes natively; no ARM64 smoke claim is made.

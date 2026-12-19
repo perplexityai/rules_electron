@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import plistlib
 import stat
 import struct
@@ -8,6 +9,7 @@ import unittest
 import zlib
 from pathlib import Path
 from typing import Any, final
+from unittest import mock
 from zipfile import ZipFile, ZipInfo
 
 from electron.private.asar import create_archive
@@ -480,6 +482,43 @@ class PlatformLayoutTest(unittest.TestCase):
                     windows_resource_tool={"node": "not-invoked"},
                 )
         self.assertFalse((self.root / "invalid-windows-icon").exists())
+
+    def test_windows_resource_tool_sanitizes_node_environment(self) -> None:
+        recorded: dict[str, Any] = {}
+
+        def fake_run(command: list[str], **kwargs: Any) -> None:
+            recorded["command"] = command
+            recorded["env"] = kwargs.get("env")
+
+        with (
+            mock.patch.dict(
+                os.environ,
+                {"NODE_OPTIONS": "--require=/bad", "NODE_PATH": "/bad"},
+            ),
+            mock.patch(
+                "electron.private.assemble.subprocess.run", side_effect=fake_run
+            ),
+        ):
+            assemble(
+                self.manifest("resources"),
+                self.root / "win-sanitized",
+                platform="windows",
+                runtime_archive=self.platform_runtime("windows"),
+                executable_name="sample",
+                windows_resource_tool={
+                    "node": "/bin/fake-node",
+                    "script": "/bin/fake-script.cjs",
+                    "modules": "/bin/fake-modules",
+                },
+            )
+        self.assertEqual(
+            recorded["command"][:3],
+            ["/bin/fake-node", "--no-global-search-paths", "/bin/fake-script.cjs"],
+        )
+        self.assertNotIn("NODE_OPTIONS", recorded["env"])
+        self.assertNotIn("NODE_PATH", recorded["env"])
+        self.assertEqual(recorded["env"]["LC_ALL"], "C.UTF-8")
+        self.assertEqual(recorded["env"]["TZ"], "UTC")
 
     def test_additional_asar_stages_sidecar_and_header_integrity(self) -> None:
         notice = self.root / "extra.txt"

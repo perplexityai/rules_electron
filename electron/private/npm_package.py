@@ -16,6 +16,7 @@ def create_package(
     directories_output,
     dependency_manifests=(),
     remove_scripts=False,
+    symlinks_output=None,
 ):
     original = json.loads(Path(source).read_text(encoding="utf-8"))
     if (
@@ -31,7 +32,9 @@ def create_package(
         dependency_manifests=dependency_manifests,
     )
     directories = collect(
-        [*entries, {"source": str(manifest_output), "path": "package.json"}], output
+        [*entries, {"source": str(manifest_output), "path": "package.json"}],
+        output,
+        symlink_manifest=symlinks_output,
     )
     Path(directories_output).write_text(
         json.dumps(directories, separators=(",", ":")) + "\n"
@@ -45,4 +48,5 @@ if __name__ == "__main__":
         output=sys.argv[2],
         manifest_output=sys.argv[3],
         directories_output=sys.argv[4],
+        symlinks_output=sys.argv[5] if len(sys.argv) > 5 else None,
     )

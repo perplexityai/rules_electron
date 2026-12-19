@@ -25,6 +25,7 @@ def _package_impl(ctx):
     entries, inputs = [], [ctx.file.package_json]
     dependencies = npm_package_manifests(ctx.attr.dependency_manifests)
     inputs += dependencies
+    has_symlinks = False
     for target, destination in ctx.attr.srcs.items():
         files = target[DefaultInfo].files.to_list()
         if len(files) != 1:
@@ -33,13 +34,18 @@ def _package_impl(ctx):
         entry = {"source": file.path, "path": destination, "directory": file.is_directory}
         inputs.append(file)
         if ElectronFileTreeInfo in target:
-            directories = target[ElectronFileTreeInfo].directory_manifest
-            inputs.append(directories)
-            entry["directory_manifest"] = directories.path
+            for field in ["directory_manifest", "symlink_manifest"]:
+                metadata = getattr(target[ElectronFileTreeInfo], field, None)
+                if metadata:
+                    inputs.append(metadata)
+                    entry[field] = metadata.path
+                    if field == "symlink_manifest":
+                        has_symlinks = True
         entries.append(entry)
     output = ctx.actions.declare_directory(ctx.label.name)
     package = ctx.actions.declare_file(ctx.label.name + ".package.json")
     directories = ctx.actions.declare_file(ctx.label.name + ".directories.json")
+    links = ctx.actions.declare_file(ctx.label.name + ".symlinks.json")
     manifest = ctx.actions.declare_file(ctx.label.name + ".inputs.json")
     ctx.actions.write(manifest, json.encode({
         "source": ctx.file.package_json.path,
@@ -49,15 +55,15 @@ def _package_impl(ctx):
     }))
     ctx.actions.run(
         executable = ctx.executable._writer,
-        arguments = [manifest.path, output.path, package.path, directories.path],
+        arguments = [manifest.path, output.path, package.path, directories.path, links.path],
         inputs = inputs + [manifest],
-        outputs = [output, package, directories],
+        outputs = [output, package, directories, links],
         mnemonic = "ElectronNpmPackage",
     )
     return [
         DefaultInfo(files = depset([output])),
         ElectronNpmPackageInfo(package_json = package, tree = output),
-        ElectronFileTreeInfo(directory_manifest = directories),
+        ElectronFileTreeInfo(directory_manifest = directories, symlink_manifest = links if has_symlinks else None),
         OutputGroupInfo(package_json = depset([package])),
     ]
 
@@ -83,6 +89,24 @@ def electron_npm_tree(name, packages, strip_node_modules = True, **kwargs):
         mappings[target] = path[len("node_modules/"):] if strip_node_modules else path
     electron_files(name = name, srcs = mappings, **kwargs)
 
+def _remove_nested_build_files(ctx, root):
+    if not root.exists or not root.is_dir:
+        return
+    pending = [root]
+    seen = {str(root.realpath): True}
+    for _ in range(1000000):
+        if not pending:
+            break
+        current = pending.pop()
+        for entry in current.readdir():
+            if entry.is_dir:
+                real = str(entry.realpath)
+                if real not in seen:
+                    seen[real] = True
+                    pending.append(entry)
+            elif entry.basename in ("BUILD", "BUILD.bazel"):
+                ctx.delete(entry)
+
 def _impl(ctx):
     selection = npm_lock_packages(
         json.decode(ctx.read(ctx.attr.lock)),
@@ -93,17 +117,33 @@ def _impl(ctx):
     )
     if selection.error:
         fail(selection.error)
-    for path in sorted(selection.packages):
+    pending = []
+    for index, path in enumerate(sorted(selection.packages)):
         package = selection.packages[path]
-        ctx.download_and_extract(
-            url = package["resolved"],
-            integrity = package["integrity"],
+        archive = ".npm_archives/%d.tgz" % index
+        pending.append((
+            path,
+            archive,
+            ctx.download(
+                url = package["resolved"],
+                output = archive,
+                integrity = package["integrity"],
+                block = False,
+            ),
+        ))
+    for path, archive, download in pending:
+        download.wait()
+        ctx.extract(
+            archive = archive,
             output = path,
             stripPrefix = "package",
         )
+        ctx.delete(archive)
+    ctx.delete(".npm_archives")
     for path in selection.omitted:
         if not npm_package_path(path):
             ctx.delete(path)
+    _remove_nested_build_files(ctx, ctx.path("node_modules"))
     provenance = {}
     for path, bundle in selection.bundled.items():
         manifest = ctx.path(path + "/package.json")

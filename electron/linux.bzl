@@ -26,9 +26,28 @@ def _payload_impl(ctx):
             architecture = name
     if not architecture:
         fail("Unsupported DEB target architecture")
-    for target in ctx.attr.icons.keys() + ctx.attr.file_association_icons.keys() + ctx.attr.payload_files.keys():
-        if len(target.files.to_list()) != 1:
+    extra_inputs = []
+    payload_files = []
+    for target, path in ctx.attr.payload_files.items():
+        files = target[DefaultInfo].files.to_list()
+        if len(files) != 1:
             fail("Each icon mapping requires exactly one file")
+        extra_inputs.append(files[0])
+        payload_files.append({"source": files[0].path, "path": path})
+    icons = []
+    for target, size in ctx.attr.icons.items():
+        files = target[DefaultInfo].files.to_list()
+        if len(files) != 1:
+            fail("Each icon mapping requires exactly one file")
+        extra_inputs.append(files[0])
+        icons.append({"source": files[0].path, "size": size})
+    file_association_icons = []
+    for target, mime in ctx.attr.file_association_icons.items():
+        files = target[DefaultInfo].files.to_list()
+        if len(files) != 1:
+            fail("Each icon mapping requires exactly one file")
+        extra_inputs.append(files[0])
+        file_association_icons.append({"source": files[0].path, "mime_type": mime})
     manifest = ctx.actions.declare_file(ctx.label.name + ".json")
     directories = getattr(app, "directory_manifest", None)
     ctx.actions.write(manifest, json.encode({
@@ -46,7 +65,7 @@ def _payload_impl(ctx):
         "install_directory": ctx.attr.install_directory,
         "desktop_id": ctx.attr.desktop_id,
         "startup_wm_class": ctx.attr.startup_wm_class,
-        "payload_files": [{"source": f.path, "path": path} for t, path in ctx.attr.payload_files.items() for f in t.files.to_list()],
+        "payload_files": payload_files,
         "product_name": app.product_name,
         "executable_name": app.executable_name,
         "architecture": architecture,
@@ -56,8 +75,8 @@ def _payload_impl(ctx):
         "categories": ctx.attr.categories,
         "protocols": ctx.attr.protocols,
         "file_associations": ctx.attr.file_associations,
-        "icons": [{"source": f.path, "size": size} for t, size in ctx.attr.icons.items() for f in t.files.to_list()],
-        "file_association_icons": [{"source": f.path, "mime_type": mime} for t, mime in ctx.attr.file_association_icons.items() for f in t.files.to_list()],
+        "icons": icons,
+        "file_association_icons": file_association_icons,
     }))
     tools = []
     if ctx.attr.xz:
@@ -72,7 +91,7 @@ def _payload_impl(ctx):
     ctx.actions.run(
         executable = ctx.executable._payload,
         arguments = [manifest.path, ctx.outputs.tar.path, ctx.outputs.version.path],
-        inputs = [manifest, app.artifact, app.package_json] + ([directories] if directories else []) + [f for t in ctx.attr.icons.keys() + ctx.attr.file_association_icons.keys() + ctx.attr.payload_files.keys() for f in t.files.to_list()],
+        inputs = [manifest, app.artifact, app.package_json] + ([directories] if directories else []) + extra_inputs,
         outputs = [ctx.outputs.tar, ctx.outputs.version],
         tools = tools,
         resource_set = resource_set,
@@ -143,7 +162,7 @@ def electron_deb(name, app, package_name, maintainer, description, depends, revi
         zstd: Optional execution tool override; zstd compression defaults to the native Bazel ZSTD CLI.
         **kwargs: Standard target attributes, including visibility.
     """
-    compatible = ["@platforms//os:linux"] + kwargs.pop("target_compatible_with", [])
+    compatible = [Label("@platforms//os:linux")] + kwargs.pop("target_compatible_with", [])
     extension = {"gzip": "gz", "xz": "xz", "zstd": "zst"}.get(compression)
     if not extension:
         fail("Unsupported compression: " + compression)
@@ -277,7 +296,7 @@ def electron_rpm(name, app, package_name, summary, description, license, require
         postun: Declared post-uninstall script; default refreshes desktop/MIME/icon caches.
         **kwargs: Standard target attributes.
     """
-    compatible = ["@platforms//os:linux"] + kwargs.pop("target_compatible_with", [])
+    compatible = [Label("@platforms//os:linux")] + kwargs.pop("target_compatible_with", [])
     _linux_payload(
         name = name + "_payload",
         app = app,

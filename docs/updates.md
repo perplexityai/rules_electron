@@ -77,7 +77,7 @@ It does not modify keychains or system trust.
 Electron 39's [pinned Squirrel verifier](https://github.com/Squirrel/Squirrel.Mac/blob/0e5d146ba13101a1302d59ea6e6e0b3cace4ae38/Squirrel/SQRLCodeSignature.m#L127) checks candidates against the installed app's designated requirement.
 The fixture pins a certificate hash; it does not use `anchor trusted`.
 [Apple documents](https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/Procedures/Procedures.html) that these requirements need no system trust grant.
-The [3809857 BB cross-build](https://formatjs.buildbuddy.io/invocation/6f88f68a-a180-4f80-aa58-7bd146a55e2c) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42693629082) passed, including every macOS lifecycle check without trust setup.
+The 3809857 BB cross-build and all four native hosts passed, including every macOS lifecycle check without trust setup.
 Production Developer ID/notarization acceptance remains unverified.
 
 The Mac differential gate adds external v1/v2 ZIP blockmaps.
@@ -86,7 +86,7 @@ Every candidate ZIP request must use HTTP ranges; transferred ZIP bytes must sta
 The client still verifies final SHA-512, and Squirrel must replace/relaunch the app before strict signature and full v2 smoke checks pass.
 Ordinary full-download installation remains a separate case.
 This measures reuse with an existing ZIP cache; blockmap metadata bytes are excluded.
-The [ab9307d BB build](https://formatjs.buildbuddy.io/invocation/0102a46c-6809-451a-a867-e432766d1cce) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42697882602) passed.
+The ab9307d BB build and all four native hosts passed.
 Mac ARM64 downloaded 486,177 of 285,561,263 ZIP bytes: 99.83% reuse, with both full and differential replacement/relaunch and full v2 behavior verified.
 
 Protocol references: [auto update](https://www.electron.build/v26/docs/features/auto-update/), [channel routing](https://github.com/electron-userland/electron-builder/blob/v26.0.12/packages/electron-updater/src/providers/Provider.ts), [external blockmap reader](https://github.com/electron-userland/electron-builder/blob/v26.0.12/packages/electron-updater/src/AppUpdater.ts).
@@ -98,12 +98,12 @@ The updated client probes available managers independently.
 CI supplies only a headless elevation adapter; dnf/dpkg perform real installation.
 Dependency tarballs remain integrity-pinned, with no npm lifecycle scripts executed during builds.
 
-[6.8.11 lifecycle validation](https://github.com/formatjs/rules_electron/actions/runs/42544004368) passed all four native hosts: DEB and Fedora RPM install/update/removal, NSIS differential installation on both Windows CPUs, plus macOS discovery.
+6.8.11 lifecycle validation passed all four native hosts: DEB and Fedora RPM install/update/removal, NSIS differential installation on both Windows CPUs, plus macOS discovery.
 Compilation and packaging ran on BB; the Fedora container only installed and executed outputs.
 
 AppImages use `embedded_blockmaps` on `electron_update_feed`; the final artifact already contains its raw-deflate v2 map and big-endian size trailer.
 The feed validates coverage and emits `blockMapSize`.
-The [installed AppImage gate](https://github.com/formatjs/rules_electron/actions/runs/42556985004) passed real client replacement on Linux x64, with FUSE launch, hash rejection, versioned/custom filenames and 99.7% differential reuse.
+The installed AppImage gate passed real client replacement on Linux x64, with FUSE launch, hash rejection, versioned/custom filenames and 99.7% differential reuse.
 See [AppImage](appimage.md).
 
 Generic HTTP publication uses `@rules_electron//electron/tools:publish_update`.
@@ -158,10 +158,10 @@ electron_update_config(
 )
 ```
 
-The [c94044b BB suite](https://formatjs.buildbuddy.io/invocation/5ca9cfc2-c528-41b9-9a2c-381383bdea27), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/9e4137d4-adc3-40e8-aa55-2ffc9aedc9c0) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42763581513) passed.
+The c94044b BB suite, seven cross-builds and all four native hosts passed.
 Native examples consume declared S3, compatible endpoint, acceleration and Spaces configurations through the real provider factory.
 They check channel/asset URLs, SHA-512, size and disabled multi-range downloads, with only HTTP transport replaced by a loopback fixture.
 This does not exercise live bucket policy, cloud authentication or publication.
 
-The [db220dc BB suite](https://formatjs.buildbuddy.io/invocation/dcd45a49-c63b-4107-a8fb-be76a3bcb6b0) passed the public publisher executable against a local HTTP server: exact bytes and ordering, idempotent retry, conflicting payloads, corrupt artifacts/blockmaps, interrupted uploads, HTTP 202/redirect rejection, concurrent channel updates, unsafe files and strong-ETag requirements.
+The db220dc BB suite passed the public publisher executable against a local HTTP server: exact bytes and ordering, idempotent retry, conflicting payloads, corrupt artifacts/blockmaps, interrupted uploads, HTTP 202/redirect rejection, concurrent channel updates, unsafe files and strong-ETag requirements.
 This proves protocol behavior without publishing to an external release destination.

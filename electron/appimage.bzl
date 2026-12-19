@@ -2,6 +2,9 @@
 
 load(":defs.bzl", "ElectronAppInfo")
 
+def _squashfs_resources(_os, _inputs):
+    return {"cpu": 2, "memory": 256}
+
 def _impl(ctx):
     app = ctx.attr.app[ElectronAppInfo]
     if app.platform != "linux":
@@ -44,6 +47,7 @@ def _impl(ctx):
         inputs = [manifest, app.artifact, app.package_json, ctx.file.runtime, ctx.file._launcher, ctx.file.icon] + ([directories] if directories else []),
         tools = [ctx.attr._mksquashfs[DefaultInfo].files_to_run],
         outputs = [output],
+        resource_set = _squashfs_resources,
         mnemonic = "ElectronAppImage",
         progress_message = "Packaging Electron AppImage %{label}",
     )
@@ -68,5 +72,6 @@ electron_appimage = rule(
         "_x64": attr.label(default = Label("@platforms//cpu:x86_64")),
         "_arm64": attr.label(default = Label("@platforms//cpu:aarch64")),
     },
+    exec_compatible_with = [str(Label("@platforms//os:linux"))],
     doc = "Assemble declared AppDir metadata and source-built runtime; emit deterministic AppImage with optional updater v2 embedded map.",
 )

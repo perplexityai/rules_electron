@@ -40,19 +40,19 @@ Empty directory leaves flow through file collection, plain app assembly and ASAR
 Bazel drops untracked empty directories from tree inputs, so producers supply `ElectronFileTreeInfo.directory_manifest`: a declared JSON file listing normalized tree-relative directory paths.
 `electron_files` propagates that manifest; ASAR/app rules consume it.
 App assembly emits its own manifest for ZIP/tar.gz release archives and DEB/NSIS packaging.
-The [8172dc6 assembly suite](https://formatjs.buildbuddy.io/invocation/30445f78-79fc-4636-8f8f-8dc932ad9f36) passed separate collection, ASAR, app and release-archive action boundaries.
-The [33af2a4 suite](https://formatjs.buildbuddy.io/invocation/0fb78fb8-8e3f-4537-8f2e-2b9a72bcfc0e) also passed immutable import, real DEB directory entries and generated NSIS install/uninstall ownership checks.
+The 8172dc6 assembly suite passed separate collection, ASAR, app and release-archive action boundaries.
+The 33af2a4 suite also passed immutable import, real DEB directory entries and generated NSIS install/uninstall ownership checks.
 Native smoke reads empty directories inside ASAR and extra resources.
-The [a5f18c1 cross-build](https://formatjs.buildbuddy.io/invocation/fc93ed89-7fe8-4247-ac3d-592fa5175313) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42517726082) passed, including macOS signature checks and both Windows compiler variants.
+The a5f18c1 cross-build and all four native hosts passed, including macOS signature checks and both Windows compiler variants.
 See the [release plan](release-plan.md) and [updater contract](updates.md).
 Linux package behavior and its native validation live in [Linux packages](linux-packages.md).
 Windows installer scope and validation live in [Windows installers](windows-installers.md).
 
 MSIX implementation is in progress.
 Public `electron_msix` emits unsigned deterministic ZIP64, compressed footprint XML, explicit publisher/CPU/version/PNG logo metadata and 64 KiB SHA-256 block maps.
-The [7aec9d1 BB suite](https://formatjs.buildbuddy.io/invocation/12d5556f-174d-4355-8b2a-e7deaeb27346) independently decoded ZIP records and block ranges; its [cross-build](https://formatjs.buildbuddy.io/invocation/61df5b32-7025-4dc8-ae76-edac23b58d92) compiled the Windows verifier on BB.
-Matching Windows x64/ARM64 [native jobs](https://github.com/formatjs/rules_electron/actions/runs/42560665516) passed actual `IAppxPackageReader`, manifest/CPU/version, every payload and manifest hash, and modified second-block rejection.
-Public rule wiring passed the [d15af96 suite](https://formatjs.buildbuddy.io/invocation/6c7b7ec2-2838-4c41-86c1-011e27e199a2), [seven-variant cross-build](https://formatjs.buildbuddy.io/invocation/17147615-873f-4a49-b471-e67118b15631) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42561564137), including both Windows Packaging API gates.
+The 7aec9d1 BB suite independently decoded ZIP records and block ranges; its cross-build compiled the Windows verifier on BB.
+Matching Windows x64/ARM64 native jobs passed actual `IAppxPackageReader`, manifest/CPU/version, every payload and manifest hash, and modified second-block rejection.
+Public rule wiring passed the d15af96 suite, seven-variant cross-build and all four native hosts, including both Windows Packaging API gates.
 Fixture remains a minimal PE app.
 Signed minimal fixtures also passed native trust/tamper rejection and install/helper launch/removal on both Windows CPUs; see [signing proof](signing.md).
 The [full-app MSIX gate](msix.md) subsequently passed prebuilt Electron install/launch/upgrade/removal on both Windows CPUs, with package identity, sandboxed renderer, native addon/helper and integrity metadata checks.
@@ -66,7 +66,7 @@ Rich document metadata remains open.
 PNG document assets and URI/file activation now have native coverage; see [MSIX](msix.md) for evidence and fixture scope.
 
 Generic conditional HTTP publication now has an explicit release tool and real socket-based integration tests: verified immutable payloads/blockmaps upload before ETag-guarded channel promotion.
-The [BB suite](https://formatjs.buildbuddy.io/invocation/dcd45a49-c63b-4107-a8fb-be76a3bcb6b0) passed the public executable's socket-based publication tests.
+The BB suite passed the public executable's socket-based publication tests.
 Provider APIs and production publication remain open.
 See [updates](updates.md).
 
@@ -75,11 +75,11 @@ Its BB socket protocol tests passed.
 Native GitHub provider discovery and live publication are tracked separately in that contract.
 
 Windows release signing now has an explicit PE/MSIX command with private runtime credentials, encrypted-key support, certificate SHA-256 pinning and verified output commit.
-The [BB suite](https://formatjs.buildbuddy.io/invocation/ed0b04c2-3a52-426a-a65c-2261ec0456d5) passed real local HTTPS RFC 3161 timestamps and TLS/trust/failure rejection.
+The BB suite passed real local HTTPS RFC 3161 timestamps and TLS/trust/failure rejection.
 Production trust, remote credential services and native acceptance of release identities remain open.
 See [signing](signing.md).
 
-The [machine NSIS gate](https://github.com/formatjs/rules_electron/actions/runs/42589695874) passed Program Files/HKLM install, real elevated updater replacement and owned removal on Windows x64/ARM64.
+The machine NSIS gate passed Program Files/HKLM install, real elevated updater replacement and owned removal on Windows x64/ARM64.
 Both elevation helper compiler variants passed argument/token/exit checks and detached launch.
 Interactive consent and first- update differential cache seeding across users remain open.
 See [Windows installers](windows-installers.md).

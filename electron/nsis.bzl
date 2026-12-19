@@ -42,9 +42,14 @@ def _installer_impl(ctx):
     tool = ctx.attr.tool[ElectronNsisToolInfo]
     if ctx.file.license and ctx.attr.licenses:
         fail("license and licenses are mutually exclusive")
-    for target in ctx.attr.licenses:
-        if len(target.files.to_list()) != 1 or target.files.to_list()[0].is_directory:
+    licenses = []
+    license_inputs = []
+    for target, locale in ctx.attr.licenses.items():
+        files = target[DefaultInfo].files.to_list()
+        if len(files) != 1 or files[0].is_directory:
             fail("Each license must provide one text or RTF file")
+        licenses.append({"source": files[0].path, "locale": locale})
+        license_inputs.append(files[0])
     manifest = ctx.actions.declare_file(ctx.label.name + ".json")
     output = ctx.actions.declare_file(ctx.label.name + ".exe")
     script = ctx.actions.declare_file(ctx.label.name + ".nsi")
@@ -69,7 +74,7 @@ def _installer_impl(ctx):
         "installer_icon": ctx.file.installer_icon.path if ctx.file.installer_icon else "",
         "uninstaller_icon": ctx.file.uninstaller_icon.path if ctx.file.uninstaller_icon else "",
         "license": ctx.file.license.path if ctx.file.license else "",
-        "licenses": [{"source": target.files.to_list()[0].path, "locale": locale} for target, locale in ctx.attr.licenses.items()],
+        "licenses": licenses,
         "license_default_language": ctx.attr.license_default_language,
         "desktop_shortcut": ctx.attr.desktop_shortcut,
         "verify_reproducible": ctx.attr.verify_reproducible,
@@ -81,7 +86,7 @@ def _installer_impl(ctx):
     ctx.actions.run(
         executable = ctx.executable._packager,
         arguments = [manifest.path, output.path, script.path],
-        inputs = [manifest, app.artifact, app.package_json, tool.data] + ([directories] if directories else []) + ([ctx.file.installer_icon] if ctx.file.installer_icon else []) + ([ctx.file.uninstaller_icon] if ctx.file.uninstaller_icon else []) + ([ctx.file.license] if ctx.file.license else []) + [target.files.to_list()[0] for target in ctx.attr.licenses],
+        inputs = [manifest, app.artifact, app.package_json, tool.data] + ([directories] if directories else []) + ([ctx.file.installer_icon] if ctx.file.installer_icon else []) + ([ctx.file.uninstaller_icon] if ctx.file.uninstaller_icon else []) + ([ctx.file.license] if ctx.file.license else []) + license_inputs,
         tools = [tool.runner],
         outputs = [output, script],
         mnemonic = "ElectronNsis",

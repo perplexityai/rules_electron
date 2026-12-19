@@ -54,13 +54,13 @@ Windows filesystem links currently fail explicitly; ASAR virtual links work on W
 Missing targets, cycles, escapes and collisions fail before assembly writes output.
 Consumers must preserve the provider alongside the tree; copying only `DefaultInfo.files` drops logical link metadata.
 
-The initial generated-link [BB tests](https://formatjs.buildbuddy.io/invocation/59ed27a9-34ff-45c9-af55-3e401e25a01b) and [seven cross-builds](https://formatjs.buildbuddy.io/invocation/9d7f8d48-1b38-4b5f-afba-34c30a596dda) passed, including ASAR and resource ZIP/import/TAR/DEB action boundaries.
-The [four-host native run](https://github.com/formatjs/rules_electron/actions/runs/42680079490) passed generated ASAR aliases on every platform and generated extra-file aliases on Linux/macOS.
+The initial generated-link BB tests and seven cross-builds passed, including ASAR and resource ZIP/import/TAR/DEB action boundaries.
+The four-host native run passed generated ASAR aliases on every platform and generated extra-file aliases on Linux/macOS.
 Plain-app and generated-resource links have BB action-boundary coverage; dedicated native examples for those paths remain open.
 
 The generic renderer bundle contains development fixtures; its filtered view excludes them.
 It also declares an empty renderer directory and an empty extra resource directory.
 Native smoke checks both directories with `fs.readdirSync`, alongside exclusions and working renderer/IPC.
 Those new directory checks await hosted results.
-Hosted [unit tests](https://formatjs.buildbuddy.io/invocation/8b1dfd53-a7b2-4d11-bc43-31757b3ae171) and [seven cross-builds](https://formatjs.buildbuddy.io/invocation/7ad6bac8-00b0-45be-980b-e133206ae3d6) passed.
-[Native smoke](https://github.com/formatjs/rules_electron/actions/runs/42465475900) passed on Linux x64, macOS ARM64 and Windows x64/ARM64, including both Windows compiler variants.
+Hosted unit tests and seven cross-builds passed.
+Native smoke passed on Linux x64, macOS ARM64 and Windows x64/ARM64, including both Windows compiler variants.

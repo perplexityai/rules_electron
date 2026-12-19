@@ -128,6 +128,39 @@ class NpmPackageTest(unittest.TestCase):
                     )
             self.assertFalse((root / "collision").exists())
 
+    def test_package_propagates_symlink_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.json"
+            source.write_text('{"name":"@example/linked","version":"1.0.0"}')
+            tree = root / "tree"
+            tree.mkdir()
+            (tree / "real.js").write_text("module.exports = 1;\n")
+            symlinks_in = root / "in.symlinks.json"
+            symlinks_in.write_text('{"alias.js":"real.js"}\n')
+            manifest = root / "package.json"
+            directories = root / "directories.json"
+            symlinks_out = root / "out.symlinks.json"
+            create_package(
+                source,
+                [
+                    {
+                        "source": str(tree),
+                        "path": "lib",
+                        "directory": True,
+                        "symlink_manifest": str(symlinks_in),
+                    }
+                ],
+                root / "package",
+                manifest,
+                directories,
+                symlinks_output=symlinks_out,
+            )
+            self.assertEqual(
+                json.loads(symlinks_out.read_text()),
+                {"lib/alias.js": "lib/real.js"},
+            )
+
 
 if __name__ == "__main__":
     TREE, APP_MANIFEST, SOURCE, ASAR = [Path(sys.argv.pop(1)) for _ in range(4)]

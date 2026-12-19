@@ -33,7 +33,7 @@ Production Apple acceptance remains unverified.
 Release credentials belong outside ordinary cacheable actions, and updater hashes must follow final release signing.
 
 Native smoke checks Apple's deep/strict verification, entitlements and runtime flags on the main app, helpers, framework and both addon locations, then launches the app and exercises renderer/IPC/addons.
-[BB tests](https://formatjs.buildbuddy.io/invocation/9ceb90ad-42b6-4c2e-be5c-28150b324ff2), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/01719356-5309-4cfb-bb95-a27255b9c16c) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42470400381) passed.
+BB tests, seven cross-builds and all four native hosts passed.
 The macOS ARM64 host checked eight signed entities and launched the app with its real renderer and native addon.
 
 The scope contract follows [rcodesign's settings model](https://docs.rs/apple-codesign/0.29.0/apple_codesign/enum.SettingsScope.html).
@@ -86,7 +86,7 @@ This client sets `--sign-only`, never submits to Apple, and atomically writes th
 It retains Developer ID policy and hardened runtime; signing alone does not prove notarization or Gatekeeper acceptance.
 Run the separate notarization client before producing update metadata for a notarized release.
 
-[BB tests](https://formatjs.buildbuddy.io/invocation/0b741934-eb98-4086-90ce-c14835ef0543) and [seven cross-builds](https://formatjs.buildbuddy.io/invocation/cd690a32-acec-4abf-b198-0ccf20ccb41f) passed for the combined client, including real OpenSSL identity validation.
+BB tests and seven cross-builds passed for the combined client, including real OpenSSL identity validation.
 
 ## Notarization client
 

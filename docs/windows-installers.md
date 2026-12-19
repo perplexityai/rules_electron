@@ -18,32 +18,32 @@ Inputs have a 16 MiB combined normalized limit.
 The implementation follows [NSIS multilingual licenses](https://nsis.sourceforge.io/Docs/Chapter4.html#multilanguages).
 
 The example declares English text and Japanese RTF agreements for both scopes.
-The [6051414 native workflow](https://github.com/formatjs/rules_electron/actions/runs/42757825797) passed all four hosts, including English text/Japanese RTF selection, Unicode consent, cancellation and both Windows installer scopes.
+The 6051414 native workflow passed all four hosts, including English text/Japanese RTF selection, Unicode consent, cancellation and both Windows installer scopes.
 BB compilation checks installer/script reproducibility with relocated license inputs.
 Native Windows smoke checks visible text, disabled Next before acceptance, enabled Next after checking, and cancellation without registration.
-The [6d7b3d6 suite](https://formatjs.buildbuddy.io/invocation/4ca2d90b-ab0f-47d9-94e8-3b36137965bd), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/14753b0f-60a4-4951-90a1-cb7594502ab2) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42741304836) passed.
+The 6d7b3d6 suite, seven cross-builds and all four native hosts passed.
 Both Windows CPUs verified interactive per-user consent/cancellation, then real per-user and machine update/uninstall lifecycles.
-The Unicode fixture also passed native consent/cancellation on both Windows CPUs at `c963d16` ([workflow](https://github.com/formatjs/rules_electron/actions/runs/42742398833)), including exact CJK and supplementary-plane text.
+The Unicode fixture also passed native consent/cancellation on both Windows CPUs at `c963d16`, including exact CJK and supplementary-plane text.
 That workflow's macOS job was still running when recorded.
-Multilingual selection passed the [9d4684f BB suite](https://formatjs.buildbuddy.io/invocation/e966208b-ad0f-4e30-9ce3-85b7b9b46101), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/b7906ff3-4d92-4ba6-b2dd-9138c852ca42) and both Windows CPUs in [native smoke](https://github.com/formatjs/rules_electron/actions/runs/42752501554).
+Multilingual selection passed the 9d4684f BB suite, seven cross-builds and both Windows CPUs in native smoke.
 Each selected English and Japanese, checked the matching visible license and Unicode text, required acceptance, then canceled before installation.
 Per-user and machine install/update/uninstall also passed.
 The macOS consent gate in that workflow failed separately.
 Selector cancellation now sets user-cancel exit status 1 explicitly.
-Both Windows CPUs verified that status in the [4151ef3 native workflow](https://github.com/formatjs/rules_electron/actions/runs/42754107953), which passed all four hosts, including the separate macOS gate.
+Both Windows CPUs verified that status in the 4151ef3 native workflow, which passed all four hosts, including the separate macOS gate.
 
 The NSIS `script` output group uses portable `app/` and icon references.
 Worker paths stay inside compilation.
 `verify_reproducible` compares both installer and exported script bytes across relocated staging directories.
 Icon inputs relocate too; shared or app-contained icons retain their logical roles in the exported script.
-The [fdaf424 BB suite](https://formatjs.buildbuddy.io/invocation/90fd7456-96ef-400b-a384-a9aeeebc79bb) and [seven cross-builds](https://formatjs.buildbuddy.io/invocation/497edc20-60af-4199-84c4-a9d62c2ba91a) passed.
-Both Windows CPU jobs also passed installer/update/removal in the [native workflow](https://github.com/formatjs/rules_electron/actions/runs/42729102533); that workflow's macOS job failed the separate Finder background getter check.
+The fdaf424 BB suite and seven cross-builds passed.
+Both Windows CPU jobs also passed installer/update/removal in the native workflow; that workflow's macOS job failed the separate Finder background getter check.
 
 The per-user uninstall smoke waits for the default uninstaller's complete process tree before checking owned files, shortcuts and registrations.
 NSIS copies its uninstaller to a temporary child; waiting only for the launcher can observe partial cleanup.
 Shortcut/ownership assertions remain required.
 This follows [NSIS's documented self-copy behavior](https://nsis.sourceforge.io/Docs/AppendixD.html) and [PowerShell's process-tree wait](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/start-process?view=powershell-5.1).
-The [3fe910c BB suite](https://formatjs.buildbuddy.io/invocation/ddd5ca11-a2da-4679-a68a-aaeacf07b7ff), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/beb17a70-6175-485f-b661-48241eec95ca) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42732748392) passed, including per-user uninstall on both Windows CPUs.
+The 3fe910c BB suite, seven cross-builds and all four native hosts passed, including per-user uninstall on both Windows CPUs.
 
 `@rules_electron//electron/tools:windows_elevate` builds a native elevation bridge for the selected Windows CPU/compiler.
 Map it to `resources/elevate.exe` for the pinned electron-updater NSIS elevation contract.
@@ -70,8 +70,8 @@ Publish their filenames in `electron_update_feed.admin_rights_required` and pack
 The real client then uses its elevation branch.
 An uncached first machine update downloads the complete installer; differential cache seeding across users remains open.
 
-The [60fe44f BB suite](https://formatjs.buildbuddy.io/invocation/5951b4ef-713b-45db-97b4-45425fb98cee) and [cross-build](https://formatjs.buildbuddy.io/invocation/83510536-6d02-4e0e-8325-d4e63e4540b3) passed.
-The [native gate](https://github.com/formatjs/rules_electron/actions/runs/42589695874) passed all four hosts.
+The 60fe44f BB suite and cross-build passed.
+The native gate passed all four hosts.
 Windows x64/ARM64 checked both elevation bridge compiler variants and the MSVC prebuilt Electron machine lifecycle: Program Files/HKLM, common shortcuts, unchanged HKCU state, corrupt-update rejection, real elevated v1-to-v2 update, scope rejection, removal and preserved foreign handlers/data.
 Production signatures and interactive UAC remain separate gates.
 
@@ -87,7 +87,7 @@ App executable branding remains `electron_app.windows_icon`.
 
 The native fixture uses different app, installer and uninstaller colors, then extracts their executable icons through Win32.
 Installer reproducibility and installed update checks also include these icons.
-[BB tests](https://formatjs.buildbuddy.io/invocation/9cad5908-69d2-44eb-ac2a-18677024f240), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/b2ff0731-306d-4ddd-8d83-76eb2820bbf0) and [all four native hosts](https://github.com/formatjs/rules_electron/actions/runs/42468846229) passed, including distinct installer/uninstaller icons on both Windows CPUs/compiler variants.
+BB tests, seven cross-builds and all four native hosts passed, including distinct installer/uninstaller icons on both Windows CPUs/compiler variants.
 
 Shortcuts receive `app_user_model_id`, defaulting to `electron_app.app_id`.
 The value allows at most 128 UTF-16 units and no whitespace.
@@ -103,7 +103,7 @@ if (process.platform === 'win32') app.setAppUserModelId('org.example.sample-desk
 See [Electron's runtime API](https://www.electronjs.org/docs/latest/api/app#appsetappusermodelidid-windows) and [Windows shortcut identity](https://learn.microsoft.com/en-us/windows/win32/shell/enable-desktop-toast-with-appusermodelid).
 Packaging sets shortcut properties; app code owns process identity.
 Native smoke reads shortcut properties through Electron and process identity through Win32, before and after installed updates.
-[BB tests](https://formatjs.buildbuddy.io/invocation/e8acc136-a9d1-49a9-996d-ba494c7c053e), [seven cross-builds](https://formatjs.buildbuddy.io/invocation/0340753a-d869-4cce-b70a-961dc7bdd773) and [all native hosts](https://github.com/formatjs/rules_electron/actions/runs/42468452137) passed; both Windows compiler/CPU variants checked shortcut and process identity.
+BB tests, seven cross-builds and all native hosts passed; both Windows compiler/CPU variants checked shortcut and process identity.
 
 `electron_nsis` builds a per-user installer and uninstaller from a Windows `electron_app`.
 The compiler runs on the execution platform; payload binaries never execute during packaging.
@@ -165,10 +165,10 @@ Native smoke uses real installers and `NsisUpdater`: refuse an unowned directory
 It requires actual differential reuse, not a full-download fallback.
 Hosted results establish whether this contract passes.
 
-Initial [x64/ARM64 lifecycle validation](https://github.com/formatjs/rules_electron/actions/runs/42349256215) passed install, hash rejection, upgrade, v2 launch and uninstall.
+Initial x64/ARM64 lifecycle validation passed install, hash rejection, upgrade, v2 launch and uninstall.
 Fixed-size maps reused only 64 KiB of roughly 125 MB installers.
 Content-defined maps alone still downloaded roughly 97%: the solid compressed stream also changed throughout.
-With independent LZMA2 payload streams and content-defined maps, [39cda07 native validation](https://github.com/formatjs/rules_electron/actions/runs/42351884226) passed on both CPUs.
+With independent LZMA2 payload streams and content-defined maps, 39cda07 native validation passed on both CPUs.
 x64 downloaded 776,681 of 96,256,700 bytes; ARM64 downloaded 760,466 of 89,390,353 bytes.
 Each reused over 99% for this sample's version-only change.
 The gate requires less than 50% over ranges, with no full-download fallback.
@@ -186,24 +186,24 @@ Installer validation requires a normalized relative path, a regular payload file
 Unspecified associations use the app executable icon.
 Payload ownership covers icon upgrade/removal.
 User defaults remain unchanged.
-Native shell resolution through [`ASSOCSTR_DEFAULTICON`](https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/ne-shlwapi-assocstr) and Win32 image decoding passed before/after installed updates on [Windows x64](https://github.com/formatjs/rules_electron/actions/runs/42538722589/job/128908849414) and [Windows ARM64](https://github.com/formatjs/rules_electron/actions/runs/42538722589/job/128908849402) for a3f7142.
+Native shell resolution through [`ASSOCSTR_DEFAULTICON`](https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/ne-shlwapi-assocstr) and Win32 image decoding passed before/after installed updates on Windows x64 and Windows ARM64 for a3f7142.
 Both hosts also passed uninstall ownership checks.
 
-An [ARM64 run at a414167](https://github.com/formatjs/rules_electron/actions/runs/42574365090/job/129018851852) downloaded the update but stayed at v1 after 120 seconds.
+An ARM64 run at a414167 downloaded the update but stayed at v1 after 120 seconds.
 Its failure snapshot showed a pending installer and no remaining app/installer processes.
-The next [scheduled run](https://github.com/formatjs/rules_electron/actions/runs/42574732274/job/129019965955) passed the full lifecycle.
+The next scheduled run passed the full lifecycle.
 The timeout remains unexplained.
 Native smoke now subscribes to Windows process start/stop events around the real updater launch; it records only fixed fixture names and numeric exit codes.
 Success requires observed installer start and zero exit status in addition to installed v2.
 This observer uses existing Windows APIs; no code is compiled on the smoke host.
 The first observer run installed v2 on both CPUs but missed installer exit events when filtering stop notifications by image name.
 It now correlates stop events with observed fixture starts by PID; IDs and timestamps stay inside the observer.
-Native [Windows x64](https://github.com/formatjs/rules_electron/actions/runs/42577870565/job/129029773672) and [ARM64](https://github.com/formatjs/rules_electron/actions/runs/42577870565/job/129029773580) passed actual installer start, exit code zero and the complete lifecycle.
+Native Windows x64 and ARM64 passed actual installer start, exit code zero and the complete lifecycle.
 Successful repeat validation does not close the original intermittent failure.
 
-The [da21d47 x64 job](https://github.com/formatjs/rules_electron/actions/runs/42715968227/job/129497888706) and [24ca713 x64 job](https://github.com/formatjs/rules_electron/actions/runs/42718669450/job/129507108451) installed machine v2 but missed its installer start/exit events.
+The da21d47 x64 job and 24ca713 x64 job installed machine v2 but missed its installer start/exit events.
 The observer now receives unfiltered start notifications, whitelists names locally and resolves a live process's module basename when its provider name differs.
 Only fixture names and numeric exit codes leave the observer; PID/time/path values stay internal.
 Success still requires start plus zero exit status.
-The [02da44f native matrix](https://github.com/formatjs/rules_electron/actions/runs/42720828995) passed actual installer starts and zero exits for user/machine updates on both Windows CPUs, plus install/update/remove behavior.
+The 02da44f native matrix passed actual installer starts and zero exits for user/machine updates on both Windows CPUs, plus install/update/remove behavior.
 No name recovery was needed in that observation; the precise provider failure remains unproven.
