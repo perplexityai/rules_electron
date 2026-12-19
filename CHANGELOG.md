@@ -7,8 +7,8 @@
 * perf: compress UDIF blocks in bounded parallel batches by @longlho in https://github.com/perplexityai/rules_electron/pull/2
 * ci: use organization BuildBuddy keys like gazelle_rs by @longlho in https://github.com/perplexityai/rules_electron/pull/3
 * refactor: use prebuilt Electron without source overlay dependency by @longlho in https://github.com/perplexityai/rules_electron/pull/4
-* ci: format Starlark the same way as AGI by @longlho in https://github.com/perplexityai/rules_electron/pull/5
-* ci: format Python and Markdown the same way as AGI by @longlho in https://github.com/perplexityai/rules_electron/pull/6
+* ci: enforce Starlark formatting and lint in CI by @longlho in https://github.com/perplexityai/rules_electron/pull/5
+* ci: enforce Python and Markdown formatting in CI by @longlho in https://github.com/perplexityai/rules_electron/pull/6
 * test: split synthetic credential URI literal in update_config_test by @longlho in https://github.com/perplexityai/rules_electron/pull/7
 * chore(examples): drop 7zip usage from desktop example and native smoke by @longlho in https://github.com/perplexityai/rules_electron/pull/8
 * fix(ci): poll live installer handles when WMI process trace misses starts by @longlho in https://github.com/perplexityai/rules_electron/pull/9

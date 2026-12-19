@@ -1,5 +1,10 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_electron//electron:asar.bzl", "electron_asar")
+load("@rules_electron//electron:defs.bzl", "electron_app", "electron_runtime")
+load("@rules_electron//electron:linux.bzl", "electron_deb", "electron_rpm")
 load("@rules_electron//electron:metadata.bzl", "electron_package_json")
+load("@rules_electron//electron:native.bzl", "electron_cc_addon")
+load("@rules_electron//electron:release.bzl", "electron_macos_notarization_tool", "electron_macos_signing_tool")
 load("@rules_electron//electron:zip.bzl", "electron_zip")
 load("@rules_python//python:defs.bzl", "py_test")
 
@@ -40,4 +45,69 @@ py_test(
         ":app_zip",
         ":package_json",
     ],
+)
+
+# Analysis-only targets verifying public macros resolve cross-repo labels
+# without requiring the consumer module to depend on @platforms or @llvm.
+electron_runtime(
+    name = "linux_runtime_analysis",
+    archive = ":app_zip",
+    tags = ["manual"],
+)
+
+electron_app(
+    name = "linux_app_analysis",
+    srcs = {":main.js": "main.js"},
+    app_id = "ai.perplexity.bcr-test",
+    executable_name = "bcr-test",
+    package_json = ":package_json",
+    product_name = "BcrTest",
+    runtime = ":linux_runtime_analysis",
+    tags = ["manual"],
+)
+
+electron_deb(
+    name = "deb_analysis",
+    package_name = "bcr-test",
+    app = ":linux_app_analysis",
+    depends = [],
+    description = "BCR consumer analysis target",
+    maintainer = "Test <test@example.com>",
+    tags = ["manual"],
+)
+
+electron_rpm(
+    name = "rpm_analysis",
+    package_name = "bcr-test",
+    app = ":linux_app_analysis",
+    description = "BCR consumer analysis target",
+    license = "MIT",
+    summary = "BCR consumer analysis target",
+    tags = ["manual"],
+)
+
+cc_library(
+    name = "addon_headers_analysis",
+    tags = ["manual"],
+)
+
+electron_cc_addon(
+    name = "addon_analysis",
+    srcs = ["addon.cc"],
+    headers = ":addon_headers_analysis",
+    tags = ["manual"],
+)
+
+exports_files(["dummy_signer.sh"])
+
+electron_macos_notarization_tool(
+    name = "notarization_analysis",
+    signer = ":dummy_signer.sh",
+    tags = ["manual"],
+)
+
+electron_macos_signing_tool(
+    name = "signing_analysis",
+    signer = ":dummy_signer.sh",
+    tags = ["manual"],
 )

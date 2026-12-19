@@ -17,7 +17,11 @@ bazel_dep(name = "llvm", version = "0.8.26")
 
 bazel_dep(name = "buildifier_prebuilt", version = "8.2.1", dev_dependency = True)
 
-python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python = use_extension(
+    "@rules_python//python/extensions:python.bzl",
+    "python",
+    dev_dependency = True,
+)
 python.toolchain(python_version = "3.11")
 
 register_toolchains(
@@ -76,6 +80,7 @@ http_archive(
 http_archive(
     name = "udif_reference_sources",
     build_file = "//third_party:udif.BUILD.bazel",
+    dev_dependency = True,
     patch_args = ["-p1"],
     patches = ["//third_party:udif-identity.patch"],
     sha256 = "06e0c8800e4a6f5d53ac32ab7e39ce92f5e73a3ae3556cf524b597512e5c8743",
@@ -170,12 +175,14 @@ http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_
 # Public upstream test key; never a release credential.
 http_file(
     name = "openssl_public_test_key",
+    dev_dependency = True,
     sha256 = "da972fe61f793c4b2b71ae3526dd2157bc52d1310df4d333894fc2e934d8cac7",
     urls = ["https://raw.githubusercontent.com/openssl/openssl/openssl-3.5.9/test/certs/ee-key.pem"],
 )
 
 http_file(
     name = "openssl_other_public_test_key",
+    dev_dependency = True,
     sha256 = "92a47fb08a0585b019f35815b9667535b48b41562e61ea9cb5a5ef465901cfb5",
     urls = ["https://raw.githubusercontent.com/openssl/openssl/openssl-3.5.9/test/certs/ca-key.pem"],
 )
