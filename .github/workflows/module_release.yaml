@@ -38,7 +38,10 @@ jobs:
   release:
     uses: bazel-contrib/.github/.github/workflows/release_ruleset.yaml@v7.7.0
     with:
-      bazel_test_command: bazel test --downloader_config=tools/ci/public-downloader.cfg --test_output=errors --test_tag_filters=-external //...
+      bazel_test_command: >-
+        public_distdir="$(mktemp -d /tmp/electron-signing-sources.XXXXXX)" &&
+        python3 tools/ci/prefetch_signing_sources.py "$public_distdir" &&
+        bazel test --downloader_config=tools/ci/public-downloader.cfg --distdir="$public_distdir" --test_output=errors --test_tag_filters=-external //...
       release_files: rules_electron-*.tar.gz
       prerelease: false
       tag_name: ${{ inputs.tag || github.ref_name }}

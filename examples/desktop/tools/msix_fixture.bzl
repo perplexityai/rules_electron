@@ -66,7 +66,7 @@ signed_msix_fixture = rule(
     attrs = {
         "src": attr.label(mandatory = True, allow_single_file = [".msix", ".msixbundle"]),
         "tamper_file": attr.string(default = "helper.exe"),
-        "_key": attr.label(default = Label("@rules_electron//tests:public_fixture_key"), allow_single_file = True),
+        "_key": attr.label(default = Label("@openssl_public_test_key//file"), allow_single_file = True),
         "_certificate": attr.label(default = Label("@rules_electron//tests:public_test_certificate"), executable = True, cfg = "exec"),
         "_sign": attr.label(default = Label("@rules_electron//tests:msix_sign_fixture"), executable = True, cfg = "exec"),
         "_signer": attr.label(default = Label("@rules_electron//electron/tools:osslsigncode"), executable = True, cfg = "exec"),
