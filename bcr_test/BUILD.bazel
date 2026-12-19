@@ -1,0 +1,43 @@
+load("@rules_electron//electron:asar.bzl", "electron_asar")
+load("@rules_electron//electron:metadata.bzl", "electron_package_json")
+load("@rules_electron//electron:zip.bzl", "electron_zip")
+load("@rules_python//python:defs.bzl", "py_test")
+
+electron_package_json(
+    name = "package_json",
+    src = "package.json",
+    version = "1.2.3",
+)
+
+electron_asar(
+    name = "app_asar",
+    srcs = {
+        ":main.js": "main.js",
+        ":package_json": "package.json",
+    },
+)
+
+electron_zip(
+    name = "app_zip",
+    srcs = [
+        ":main.js",
+        ":package_json",
+    ],
+    platform = "linux",
+)
+
+py_test(
+    name = "smoke_test",
+    size = "small",
+    srcs = ["smoke_test.py"],
+    args = [
+        "$(rootpath :package_json)",
+        "$(rootpath :app_asar)",
+        "$(rootpath :app_zip)",
+    ],
+    data = [
+        ":app_asar",
+        ":app_zip",
+        ":package_json",
+    ],
+)

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "69db47fec3562104074373e11e6195574f51a7ab",
+  "release-type": "simple",
+  "include-component-in-tag": false,
+  "changelog-type": "github",
+  "packages": {
+    ".": {
+      "package-name": "rules_electron"
+    }
+  }
+}
