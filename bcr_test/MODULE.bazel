@@ -1,0 +1,9 @@
+module(name = "rules_electron_bcr_test")
+
+bazel_dep(name = "rules_electron", version = "0.0.0")
+local_path_override(
+    module_name = "rules_electron",
+    path = "..",
+)
+
+bazel_dep(name = "rules_python", version = "1.9.0")
