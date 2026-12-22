@@ -119,6 +119,10 @@ def normalize(output):
         for name in files + [
             name for name in directories if (Path(directory) / name).is_symlink()
         ]:
-            os.utime(os.path.join(directory, name), (0, 0), follow_symlinks=False)
+            path = os.path.join(directory, name)
+            if os.utime in os.supports_follow_symlinks:
+                os.utime(path, (0, 0), follow_symlinks=False)
+            elif not os.path.islink(path):
+                os.utime(path, (0, 0))
         os.chmod(directory, 0o755)
         os.utime(directory, (0, 0))
