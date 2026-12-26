@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.3 (2026-12-26)
+
+## What's Changed
+* ci: run Linux tests on BuildBuddy Workflows by @longlho in https://github.com/perplexityai/rules_electron/pull/19
+
+
+**Full Changelog**: https://github.com/perplexityai/rules_electron/compare/v1.0.2...v1.0.3
+
 ## 1.0.2 (2026-12-19)
 
 **Full Changelog**: https://github.com/perplexityai/rules_electron/compare/v1.0.1...v1.0.2
