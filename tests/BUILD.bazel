@@ -655,13 +655,6 @@ py_test(
 )
 
 py_test(
-    name = "profile_test",
-    size = "small",
-    srcs = ["profile_test.py"],
-    deps = ["//tools/ci:profiles"],
-)
-
-py_test(
     name = "hermetic_execution_test",
     size = "small",
     srcs = ["hermetic_execution_test.py"],
@@ -928,13 +921,6 @@ py_test(
 )
 
 py_test(
-    name = "buildbuddy_log_test",
-    size = "small",
-    srcs = ["buildbuddy_log_test.py"],
-    deps = ["//tools/ci:buildbuddy_logs"],
-)
-
-py_test(
     name = "execution_diagnostics_test",
     size = "small",
     srcs = ["execution_diagnostics_test.py"],
@@ -1171,12 +1157,4 @@ py_test(
         "@openssl",
     ],
     target_compatible_with = ["@platforms//os:linux"],
-)
-
-py_test(
-    name = "ci_bazel_test",
-    size = "small",
-    srcs = ["ci_bazel_test.py"],
-    data = ["//tools/ci:bazel.sh"],
-    deps = ["@rules_python//python/runfiles"],
 )

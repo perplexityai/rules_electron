@@ -103,9 +103,8 @@ macOS displayed each GUI license, refused mounting after Disagree and mounted th
 Both RTF variants required visible CJK/emoji text.
 Finder pixels, signatures, runtime and updater checks also passed.
 
-The manual `dmg_license_probe` workflow input tests a previously verified BB image with the workflow's current macOS harness.
-Linux performs authenticated, commit-bound artifact retrieval; the matching Mac host only inspects the image.
-Probe results do not publish normal native-smoke commit status.
+The manual [DMG license probe](../.github/workflows/dmg-license-probe.yml) tests the macOS image from an earlier CI run with the workflow's current harness.
+Pass that run's ID as `run_id`; the Mac host only inspects the image.
 Set `dmg_consent_mode=cli` to inspect terminal consent instead.
 This requires the complete decoded text, explicit refusal without mounting and acceptance with a mounted payload; raw RTF markup fails.
 

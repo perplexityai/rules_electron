@@ -10,8 +10,6 @@ Current changes:
 - `remote_cache_compression` compresses CAS transfers.
 - Root cross-build fixtures use one split-transition graph instead of seven sequential builds with platform changes.
   Target programs never execute.
-- BB uploads separate fixture and app-matrix Chrome traces.
-  Diagnostics verify their CAS digest, repository and commit before reporting timings.
 - Native smoke uploads the already-compressed BB ZIP with `compression-level: 0`, avoiding another deflate pass.
   This follows the [artifact action's guidance](https://github.com/actions/upload-artifact#altering-compressions-level-speed-v-size) for large incompressible files; product bytes remain unchanged.
 - Smoke ZIPs store `.lz` packages directly, alongside existing stored DEB/NSIS/AppImage members.
@@ -89,8 +87,6 @@ Worker input downloads were 68,089,242,198 bytes; worker output uploads were 3,5
 These cumulative worker transfers include repeated inputs across actions and are not client download sizes.
 The smoke ZIP action took 58.851 seconds.
 
-Diagnostics now report resource snapshots and execution stages alongside trace profiles.
-They validate the child invocation's repository and commit before querying execution metadata, and print aggregate metrics rather than commands, worker identities or environment.
 Test/cache counts still need separate interpretation: remote execution records omit ordinary remote action-cache hits.
 
 The first NSIS lifecycle run exposed weak differential reuse with fixed chunks: x64 downloaded 125,250,761 of 125,316,297 installer bytes; ARM64 downloaded 124,890,889 of 124,956,425 bytes.
@@ -112,9 +108,8 @@ Four native hosts each download that full archive: roughly 6.71 GB of archive pa
 All four native jobs passed, including the public macOS release ZIP.
 This established the repeated-download baseline before splitting transport.
 
-The current handoff emits four BB-built archives and routes each to its matching native host.
+The current handoff emits four archives and routes each to its matching native host.
 One action checks all seven apps before writing any shard; Linux ARM64 apps/packages remain declared inputs.
-Repository/commit/success/CAS checks apply separately to each download.
 
 The be8daa1 BB run produced these verified archive sizes:
 

@@ -22,18 +22,6 @@ py_library(
 )
 
 py_library(
-    name = "buildbuddy_logs",
-    srcs = ["buildbuddy_log.py"],
-    imports = ["../.."],
-    visibility = ["//tests:__pkg__"],
-    deps = [
-        ":artifacts",
-        ":profiles",
-        ":smoke_shards",
-    ],
-)
-
-py_library(
     name = "network_diagnostics",
     srcs = ["network_diagnostics.py"],
     imports = ["../.."],
@@ -64,19 +52,8 @@ py_binary(
 )
 
 py_library(
-    name = "profiles",
-    srcs = ["profile_summary.py"],
-    imports = ["../.."],
-    visibility = ["//tests:__pkg__"],
-)
-
-py_library(
     name = "artifacts",
-    srcs = [
-        "buildbuddy_artifacts.py",
-        "run_native_smoke.py",
-        "smoke_status_context.py",
-    ],
+    srcs = ["run_native_smoke.py"],
     imports = ["../.."],
     visibility = ["//tests:__pkg__"],
     deps = [
@@ -103,5 +80,3 @@ py_binary(
     target_compatible_with = ["@platforms//os:linux"],
     deps = ["@rules_python//python/runfiles"],
 )
-
-exports_files(["bazel.sh"])

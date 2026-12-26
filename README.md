@@ -98,17 +98,17 @@ bazel build --platforms=//platforms:linux_aarch64 //tests:app
 bazel run @buildifier_prebuilt//:buildifier -- -mode=fix -lint=fix -r .
 ```
 
-[BuildBuddy CI](.github/workflows/ci.yml) follows [gazelle_rs](https://github.com/perplexityai/gazelle_rs/blob/main/.github/ci/README.md): Linux tests on BuildBuddy remote execution, native fixture cross-linking for Linux x86_64/arm64, macOS x86_64/arm64 and Windows x86_64 (MinGW fixture).
+[CI](.github/workflows/ci.yml) runs Linux tests on BuildBuddy remote execution, and native fixture cross-linking for Linux x86_64/arm64, macOS x86_64/arm64 and Windows x86_64 (MinGW fixture).
 Linux assembly additionally cross-builds for both architectures.
 Cross-linking does not prove native execution or Electron support for those platforms.
 Runtime/build tools remain in target/exec configurations respectively.
-GitHub Actions orchestrates clients; BuildBuddy runs compilation.
+BuildBuddy Workflows compiles and runs the Linux tests; a GitHub-hosted Linux runner compiles the cross-builds.
 Native jobs execute downloaded artifacts without compiling.
-See [CI setup](tools/ci/README.md) for organization keys and the main-only writer boundary.
+See [CI setup](tools/ci/README.md).
 Local credentials belong in ignored `.bazelrc.user`.
 
 The independent desktop workspace declares all seven target/compiler variants.
-BB Linux workers compile all variants and emit four native-host smoke archives; GH hosted Linux x64, macOS ARM64 and Windows x64/ARM64 jobs execute native smoke without building.
+A Linux runner compiles all variants and emits four native-host smoke archives; GH hosted Linux x64, macOS ARM64 and Windows x64/ARM64 jobs execute native smoke without building.
 Linux ARM64 is cross-build only.
 macOS uses a pinned execution-platform rcodesign for ad hoc signing and deterministic ZIP transport of framework symlinks.
 Runtime adapters accept ZIP or declared-file inputs, exact `exclude_files`, and `languages`.

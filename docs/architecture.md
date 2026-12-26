@@ -48,14 +48,15 @@ Installers, release archives and update feeds are separate cacheable targets.
 
 ## CI
 
-GitHub Actions orchestrates BB remote tests and cross-builds with organization keys.
+BuildBuddy Workflows runs the Linux tests with remote execution.
+GitHub Actions cross-builds the example apps without a BuildBuddy key.
 The pinned offline execution image and declared LLVM toolchains avoid host compiler discovery.
 See [hermeticity](hermeticity.md) and [CI setup](../tools/ci/README.md).
 
 The independent desktop example uses pinned official Electron prebuilts.
 One split transition builds Linux x86_64/ARM64, macOS ARM64 and Windows x86_64/ARM64 with GNU LLVM and MSVC.
-BB verifies every app's architecture before emitting four archives.
-GitHub relays those artifacts within the same workflow run.
+The cross-build verifies every app's architecture before emitting four archives.
+GitHub passes those artifacts within the same workflow run.
 Linux x64, macOS ARM64 and Windows x64/ARM64 runners execute native smoke; Linux ARM64 is cross-build only.
 Native smoke hosts do not compile.
 MSVC use requires licensed hosts and the explicit Visual Studio runtime license acknowledgement.
