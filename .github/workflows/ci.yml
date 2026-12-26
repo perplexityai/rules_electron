@@ -1,4 +1,4 @@
-name: BuildBuddy CI
+name: CI
 
 on:
   push:
@@ -10,99 +10,78 @@ on:
 permissions:
   contents: read
   actions: read
+  statuses: read
 
 concurrency:
-  group: buildbuddy-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  BB_RO_KEY: ${{ vars.BB_RO_KEY }}
-
 jobs:
-  test:
-    name: Test Linux assembly
+  # BuildBuddy runs the tests from buildbuddy.yaml.
+  buildbuddy:
+    name: BuildBuddy workflows
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'perplexityai/rules_electron' && 'ci' || '' }}
-    env:
-      BB_RW_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'perplexityai/rules_electron' && secrets.BB_RW_KEY || '' }}
-      BUILDBUDDY_ARTIFACTS_DIRECTORY: ${{ github.workspace }}/.ci-artifacts/test
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-buildbuddy
-      - name: Build on BB
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$BUILDBUDDY_ARTIFACTS_DIRECTORY"
-          public_downloader="$PWD/tools/ci/public-downloader.cfg"
-          public_distdir="$(mktemp -d /tmp/electron-signing-sources.XXXXXX)"
-          python3 tools/ci/prefetch_signing_sources.py "$public_distdir"
-          bazel test --downloader_config="$public_downloader" --distdir="$public_distdir" --test_output=errors //tests:ci_bazel_test
-          bazel test --downloader_config="$public_downloader" --distdir="$public_distdir" --test_output=errors //...
-          (
-            cd bcr_test
-            "$BAZEL_REAL" test --downloader_config="$public_downloader" --distdir="$public_distdir" \
-              --@rules_python//python/config_settings:bootstrap_impl=script --test_output=errors //...
-            "$BAZEL_REAL" build --nobuild --downloader_config="$public_downloader" --distdir="$public_distdir" \
-              --@rules_python//python/config_settings:bootstrap_impl=script \
-              :deb_analysis :rpm_analysis :addon_analysis :notarization_analysis :signing_analysis
-          )
-          # Format and lint all Starlark files, then fail on any diff.
-          # Pass files explicitly; buildifier 8.2.1's -r skips *.BUILD.bazel.
-          find "$PWD" -path "$PWD/bazel-*" -prune -o -path "$PWD/.git" -prune -o -type f \( -name '*.bazel' -o -name '*.bzl' -o -name BUILD -o -name WORKSPACE \) -print0 |
-            xargs -0 bazel run --downloader_config="$public_downloader" --distdir="$public_distdir" @buildifier_prebuilt//:buildifier -- -mode=fix -lint=fix
-          git diff --exit-code -- '*.bazel' '*.bzl'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
-        with:
-          name: test-profiles
-          path: .ci-artifacts/test/*.json*
-          if-no-files-found: ignore
-          retention-days: 7
+      - run: python3 .github/ci/buildbuddy_checks_test.py
+      - name: Wait for BuildBuddy
+        env:
+          # BuildBuddy reports pull request results on the head, not the merge commit.
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/ci/buildbuddy_checks.py
 
   cross-build:
     name: Cross-build Electron Apps
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'perplexityai/rules_electron' && 'ci' || '' }}
+    runs-on: ubuntu-24.04-16core
+    timeout-minutes: 120
     env:
-      BB_RW_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'perplexityai/rules_electron' && secrets.BB_RW_KEY || '' }}
-      BUILDBUDDY_ARTIFACTS_DIRECTORY: ${{ github.workspace }}/.ci-artifacts/cross-build
+      ARTIFACTS_DIRECTORY: ${{ github.workspace }}/.ci-artifacts/cross-build
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-buildbuddy
-      - name: Build on BB
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+      - name: Allow user namespaces on the disposable runner
+        run: |
+          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Cross-build
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$BUILDBUDDY_ARTIFACTS_DIRECTORY"
+          mkdir -p "$ARTIFACTS_DIRECTORY"
           source_root="$PWD"
           public_downloader="$PWD/tools/ci/public-downloader.cfg"
           public_distdir="$(mktemp -d /tmp/electron-signing-sources.XXXXXX)"
           python3 tools/ci/prefetch_signing_sources.py "$public_distdir"
           bazel build --downloader_config="$public_downloader" --distdir="$public_distdir" \
-            --profile="$BUILDBUDDY_ARTIFACTS_DIRECTORY/fixture-profile.json.gz" \
+            --profile="$ARTIFACTS_DIRECTORY/fixture-profile.json.gz" \
             //tests:cross_build_fixtures
           cd examples/desktop
           bazel test --downloader_config="$public_downloader" --distdir="$public_distdir" --lockfile_mode=error //tools:file_matcher_test
-          bazel build --downloader_config="$public_downloader" --distdir="$public_distdir" --config=msvc-license --lockfile_mode=error --remote_download_toplevel \
-            --profile="$BUILDBUDDY_ARTIFACTS_DIRECTORY/cross-build-profile.json.gz" \
-            --experimental_profile_additional_tasks=remote_queue \
-            --experimental_profile_additional_tasks=remote_process_time \
-            --experimental_profile_additional_tasks=remote_download \
-            --experimental_profile_additional_tasks=remote_cache_check \
+          # The Linux sandbox presents input files as symlinks, which these three
+          # packaging actions reject. Every other action stays sandboxed.
+          bazel build --downloader_config="$public_downloader" --distdir="$public_distdir" --config=msvc-license --lockfile_mode=error \
+            --profile="$ARTIFACTS_DIRECTORY/cross-build-profile.json.gz" \
+            --keep_going \
+            --strategy=ElectronNsis=local \
+            --strategy=ElectronPortable=local \
+            --strategy=ElectronCrossSmokeBundle=local \
             //:cross_build_smoke_bundle
           app_inputs="$(mktemp /tmp/electron-app-inputs.XXXXXX.json)"
           bazel aquery --downloader_config="$public_downloader" --distdir="$public_distdir" --config=msvc-license --lockfile_mode=error \
             --output=jsonproto 'mnemonic("(?i)^(ElectronApp|ElectronDmg|ElectronDmgLicense|.*(foreign.?cc|cmake|meson|ninja).*|g?make|runmake|gn|rungn)$", deps(//:cross_build_smoke_bundle))' > "$app_inputs"
           python3 "$source_root/tools/ci/platform_inputs_audit.py" "$app_inputs"
           rm "$app_inputs"
-          cp bazel-bin/electron-smoke-*.zip "$BUILDBUDDY_ARTIFACTS_DIRECTORY/"
+          cp bazel-bin/electron-smoke-*.zip "$ARTIFACTS_DIRECTORY/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: electron-smoke-linux-x64
@@ -146,7 +125,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [test, cross-build, native-smoke]
+    needs: [buildbuddy, cross-build, native-smoke]
     runs-on: ubuntu-latest
     steps:
       - env:

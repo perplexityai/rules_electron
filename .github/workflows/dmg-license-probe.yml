@@ -1,0 +1,50 @@
+name: DMG license probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: CI run whose macOS smoke artifact to probe
+        required: true
+        type: string
+      dmg_consent_mode:
+        description: License consent interface
+        type: choice
+        default: gui
+        options: [gui, cli]
+      dmg_fixture:
+        description: Declared DMG fixture to inspect
+        type: choice
+        default: release_dmg.dmg
+        options: [release_dmg.dmg, release_dmg_rtf.dmg, release_dmg_japanese.dmg]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: dmg-license-probe-${{ inputs.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  dmg_probe:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+          architecture: arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: electron-smoke-macos-arm64
+          path: artifacts
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Probe license image
+        env:
+          DMG_FIXTURE: ${{ inputs.dmg_fixture }}
+          DMG_CONSENT_MODE: ${{ inputs.dmg_consent_mode }}
+        run: python -m tools.ci.dmg_license_smoke artifacts/electron-smoke-macos-arm64.zip "$DMG_FIXTURE" "$DMG_CONSENT_MODE"
