@@ -67,8 +67,11 @@ jobs:
             //tests:cross_build_fixtures
           cd examples/desktop
           bazel test --downloader_config="$public_downloader" --distdir="$public_distdir" --lockfile_mode=error //tools:file_matcher_test
+          # The Linux sandbox presents installer payload files as symlinks, which
+          # the NSIS packager rejects. Only that action runs outside the sandbox.
           bazel build --downloader_config="$public_downloader" --distdir="$public_distdir" --config=msvc-license --lockfile_mode=error \
             --profile="$ARTIFACTS_DIRECTORY/cross-build-profile.json.gz" \
+            --keep_going --strategy=ElectronNsis=local \
             //:cross_build_smoke_bundle
           app_inputs="$(mktemp /tmp/electron-app-inputs.XXXXXX.json)"
           bazel aquery --downloader_config="$public_downloader" --distdir="$public_distdir" --config=msvc-license --lockfile_mode=error \
